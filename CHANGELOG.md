@@ -1,5 +1,14 @@
 # 更新日志
 
+0.0.5 - 2026-12-29
+---
+- FIX: shell 编辑器路径删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前，此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写的响应体
+- FIX: smart git 响应的 `Cache-Control` / `Pragma` / `Expires` 禁缓存头提前到写状态码之前，此前同样不生效、从未下发到客户端
+- FIX: `processLinks` 在文件末尾没有换行符时补写最后一行，此前该行会被直接丢弃
+- ADD: 补充单元与集成测试（`Test*` 函数 22 → 140），语句覆盖率 21.7% → 79.1%；集成测试统一使用本地 TLS 假上游，不访问真实外网
+- CI: 新增独立 CI workflow（push 主干与 PR 主干），并在发布 workflow 中插入前置 `test` job（`gofmt` / `go vet` / `go test -race` / 覆盖率基线门禁），门禁不通过则不建 release、不出包、不推镜像
+- CHANGE: `main` 包的 `init()` 抽为 `bootstrap()` 并在 `main()` 首行调用，包级初始化不再在测试时触发
+
 0.0.4 - 2026-12-29
 ---
 - SECURITY: 修复错误页 LRU 缓存自死锁（同一缓存键更新或唯一错误页触发逐出会挂死服务）
