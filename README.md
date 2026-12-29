@@ -91,6 +91,19 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 
 参看[项目文档](https://github.com/WJQSERVER-STUDIO/ghproxy/blob/main/docs/config.md)
 
+### 安全默认行为（0.0.4 起）
+
+0.0.4 修复了错误页缓存自死锁、上游 URL/重定向 SSRF、Docker/OCI 代理 SSRF 与鉴权绕过、`X-Forwarded-For` 伪造绕过、鉴权空 method fail-open、请求体无上限缓冲、名单绕过、代理凭据外泄等安全缺陷（详见 [CHANGELOG.md](./CHANGELOG.md) 的 0.0.4 条目）。部署与升级时需注意：
+
+- `[server] trustProxyHeaders = false`（默认）：不信任客户端 `X-Forwarded-For` / `X-Real-IP`，客户端 IP 取自 `RemoteAddr`。仅在受信任反向代理后面才设为 `true`，并让反代清洗/追加这些头。
+- `[server] maxRequestBodySize = 32`（MB，默认）：超出请求体上限返回 413；`chunkreq` 的流式转发不经过整包缓冲。
+- `[auth] enabled = true` 时必须同时配置合法 `method`（`header` 或 `parameters`）与非空 `token`，否则程序启动失败（`invalid auth.method ...` / `invalid auth.token ...`）。旧版配置中的 `authMethod` / `authToken` 已改名为 `method` / `token`，手工配置需同步修改。
+- `[docker] allowedRegistries = []`：额外允许的 registry 目标 `host[:port]`。内置仅允许 `registry-1.docker.io`、`docker.io`、`ghcr.io`；自定义 registry 需显式加入（或作为 host 形态的 `docker.target`）。重定向与认证 realm 同样校验白名单；`/v2/*` 除 `/v2/` 发现端点外纳入名单与鉴权检查（`docker.auth=true` 时整条 `/v2/*` 还需 BasicAuth）。
+- 黑/白名单匹配忽略大小写与 repo 的 `.git` 后缀；白名单 repo 级条目不再放行空 repo（gist/user API）。
+- 代理自身的鉴权 query（默认 `auth_token`，可用 `auth.key` 自定义）与 header（默认 `GH-Auth`）不会转发到上游，日志不记录 query。
+- 上游 301/302 只允许 GitHub 域名白名单、HTTPS、端口空/443：最多跟随 4 次重定向，第 5 次返回 502 `Too many upstream redirects`；目标域名/协议/端口不合法时返回 502 `Upstream redirect not allowed`。
+- `[blacklist]` / `[whitelist]` 初始化失败时程序直接退出（`Failed to initialize lists: ...`），不再带病运行。
+
 ### 前端页面
 
 参看[GHProxy-Frontend](https://github.com/upbeat-backbone-bose/GHProxy-Frontend)
