@@ -266,7 +266,7 @@ func TestExtractParts_Compatibility(t *testing.T) {
 		{
 			name:          "Empty path segments",
 			rawURL:        "https://example.com//repo/a", // Will be treated as /repo/a
-			expectedOwner: "/",                          // 首段为空；owner 恒为 "/" + 首段
+			expectedOwner: "/",                           // 首段为空；owner 恒为 "/" + 首段
 			expectedRepo:  "/repo",
 			expectedRem:   "/a",
 			expectedQuery: url.Values{},
