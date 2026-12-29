@@ -109,24 +109,39 @@ func processLinks(input io.ReadCloser, host string, cfg *config.Config, c *touka
 			}
 		}()
 
+		// 改写并写出单行内容
+		writeLine := func(line string) error {
+			// 替换所有匹配的 URL
+			modifiedLine := urlPattern.ReplaceAllStringFunc(line, func(originalURL string) string {
+				return modifyURL(originalURL, host, cfg)
+			})
+
+			if _, err := bufWriter.WriteString(modifiedLine); err != nil {
+				return fmt.Errorf("写入文件错误: %w", err)
+			}
+			return nil
+		}
+
 		// 使用正则表达式匹配 http 和 https 链接
 		for {
 			line, readErr := bufReader.ReadString('\n')
 			if readErr != nil {
 				if readErr == io.EOF {
+					// 文件末尾可能没有换行符, 这一行不能丢
+					if line != "" {
+						if err := writeLine(line); err != nil {
+							writeErr = err
+							return
+						}
+					}
 					break // 文件结束
 				}
 				writeErr = fmt.Errorf("读取行错误: %v", readErr)
 				return
 			}
 
-			// 替换所有匹配的 URL
-			modifiedLine := urlPattern.ReplaceAllStringFunc(line, func(originalURL string) string {
-				return modifyURL(originalURL, host, cfg)
-			})
-
-			if _, writeErr2 := bufWriter.WriteString(modifiedLine); writeErr2 != nil {
-				writeErr = fmt.Errorf("写入文件错误: %v", writeErr2)
+			if err := writeLine(line); err != nil {
+				writeErr = err
 				return
 			}
 		}

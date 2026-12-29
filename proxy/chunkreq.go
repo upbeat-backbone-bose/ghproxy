@@ -120,6 +120,15 @@ func chunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 		c.DelHeader(key)
 	}
 
+	// shell 编辑器会改写响应体, 长度与上游不同。
+	// Content-Length / Content-Encoding 必须在写状态码之前删除:
+	// WriteHeader 之后再改响应头不会生效, 客户端会按上游声明的长度截断响应。
+	useShellEditor := MatcherShell(u) && matchString(matcher) && cfg.Shell.Editor
+	if useShellEditor {
+		c.DelHeader("Content-Length")
+		c.DelHeader("Content-Encoding")
+	}
+
 	switch cfg.Server.Cors {
 	case "*":
 		c.Header("Access-Control-Allow-Origin", "*")
@@ -141,11 +150,9 @@ func chunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 
 	defer bodyReader.Close()
 
-	if MatcherShell(u) && matchString(matcher) && cfg.Shell.Editor {
+	if useShellEditor {
 
 		c.Debugf("Use Shell Editor: %s %s %s %s %s", c.ClientIP(), c.Request.Method, u, c.UserAgent(), c.Request.Proto)
-		c.DelHeader("Content-Length")
-		c.DelHeader("Content-Encoding")
 
 		var reader io.Reader
 

@@ -124,12 +124,14 @@ func GitReq(ctx context.Context, c *touka.Context, u string, cfg *config.Config,
 		c.Header("Access-Control-Allow-Origin", cfg.Server.Cors)
 	}
 
-	c.Status(resp.StatusCode)
+	// 禁缓存头必须在写状态码之前设置: WriteHeader 之后再改响应头不会生效。
 	if cfg.GitClone.Mode == "cache" {
 		c.SetHeader("Cache-Control", "no-store, no-cache, must-revalidate")
 		c.SetHeader("Pragma", "no-cache")
 		c.SetHeader("Expires", "0")
 	}
+
+	c.Status(resp.StatusCode)
 
 	bodyReader := resp.Body
 
