@@ -9,8 +9,42 @@ on:
       - 'VERSION'
 
 jobs:
+  test:
+    runs-on: ubuntu-latest
+    # 发布前先过测试与覆盖率门禁
+    permissions:
+      contents: read
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          # 与 prepare/build/docker 保持同一个 ref,
+          # 否则 workflow_dispatch --ref <分支> 会用别的分支跑门禁却发布 main 的产物。
+          ref: main
+      - name: 拉取前端
+        run: |
+          git clone --depth 1 https://github.com/upbeat-backbone-bose/GHProxy-Frontend.git pages
+          rm -rf pages/.git
+      - name: 安装 Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt 检查
+        run: |
+          out="$(gofmt -l .)"
+          if [ -n "$out" ]; then
+            echo "以下文件未通过 gofmt："
+            echo "$out"
+            exit 1
+          fi
+      - name: go vet
+        run: go vet ./...
+      - name: 测试与覆盖率门禁
+        run: bash scripts/coverage-gate.sh --race
+
   prepare:
     runs-on: ubuntu-latest
+    needs: test
     # fork 的默认 workflow 权限是 read，GITHUB_TOKEN 无法创建 release（403）；
     # 这里显式声明需要的最小权限，不依赖仓库级设置。
     permissions:

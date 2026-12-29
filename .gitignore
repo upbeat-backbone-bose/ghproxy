@@ -8,3 +8,4 @@ iplist.json
 repos
 pages
 *_test
+coverage.out
