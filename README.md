@@ -104,6 +104,16 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 - 上游 301/302 只允许 GitHub 域名白名单、HTTPS、端口空/443：最多跟随 4 次重定向，第 5 次返回 502 `Too many upstream redirects`；目标域名/协议/端口不合法时返回 502 `Upstream redirect not allowed`。
 - `[blacklist]` / `[whitelist]` 初始化失败时程序直接退出（`Failed to initialize lists: ...`），不再带病运行。
 
+### 0.0.5 变更说明
+
+0.0.5 修复了三个响应处理缺陷（详见 [CHANGELOG.md](./CHANGELOG.md) 的 0.0.5 条目）：
+
+- shell 编辑器模式：删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前。此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写后的响应体。
+- smart git（`git-upload-pack`）响应：`Cache-Control` / `Pragma` / `Expires` 禁缓存头提前到写状态码之前，此前同样不生效、从未下发到客户端。
+- shell 链接改写：文件末尾没有换行符的最后一行此前会被直接丢弃，现已保留并同样改写其中的链接。
+
+本版同时补充了单元与集成测试（语句覆盖率 21.7% → 79.1%），并在发布流水线前接入 `gofmt` / `go vet` / `go test -race` / 覆盖率基线门禁：门禁不通过则不构建 release、不出包、不推镜像。升级方式与配置项不变，无新增配置。
+
 ### 前端页面
 
 参看[GHProxy-Frontend](https://github.com/upbeat-backbone-bose/GHProxy-Frontend)
