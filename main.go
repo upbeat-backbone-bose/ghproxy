@@ -164,12 +164,8 @@ func setMemLimit(cfg *config.Config) {
 	}
 }
 
-func loadlist(cfg *config.Config) {
-	err := auth.ListInit(cfg)
-	if err != nil {
-		logger.Errorf("Failed to initialize list: %v", err)
-	}
-
+func loadlist(cfg *config.Config) error {
+	return auth.ListInit(cfg)
 }
 
 func setupApi(cfg *config.Config, r *touka.Engine, version string) {
@@ -314,7 +310,11 @@ func init() {
 		initializeErrorPages()
 		InitReq(cfg)
 		setMemLimit(cfg)
-		loadlist(cfg)
+		if err := loadlist(cfg); err != nil {
+			logger.Errorf("Failed to initialize lists: %v", err)
+			fmt.Printf("Failed to initialize lists: %v\n", err)
+			os.Exit(1)
+		}
 		if cfg.Docker.Enabled {
 			wcache = proxy.InitWeakCache()
 		}
@@ -342,6 +342,12 @@ func main() {
 	}
 
 	r := touka.Default()
+	r.SetForwardByClientIP(cfg.Server.TrustProxyHeaders)
+	limitMB := cfg.Server.MaxRequestBodySize
+	if limitMB <= 0 {
+		limitMB = 32
+	}
+	r.SetGlobalMaxRequestBodySize(limitMB * 1024 * 1024)
 	r.SetProtocols(&touka.ProtocolsConfig{
 		Http1:           true,
 		Http2_Cleartext: true,

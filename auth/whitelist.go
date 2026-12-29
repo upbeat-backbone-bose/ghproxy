@@ -44,6 +44,7 @@ func InitWhitelist(cfg *config.Config) error {
 
 	for _, entry := range list.Entries {
 		user, repo := splitUserRepoWhitelist(entry)
+		user, repo = normalizeOwnerRepo(user, repo)
 		switch {
 		case repo == "" || repo == "*":
 			whitelistInstance.userSet[user] = struct{}{}
@@ -65,17 +66,15 @@ func CheckWhitelist(username, repo string) bool {
 		return false
 	}
 
+	username, repo = normalizeOwnerRepo(username, repo)
+
 	// 先检查用户级白名单
 	if _, exists := whitelistInstance.userSet[username]; exists {
 		return true
 	}
 
-	// 再检查仓库级白名单
+	// 再检查仓库级白名单；repo 为空（如 gist/user API）不得因存在任意 repo 条目而放行
 	if repos, userExists := whitelistInstance.repoSet[username]; userExists {
-		// 允许仓库名为空时的全用户仓库匹配
-		if repo == "" {
-			return true
-		}
 		_, repoExists := repos[repo]
 		return repoExists
 	}

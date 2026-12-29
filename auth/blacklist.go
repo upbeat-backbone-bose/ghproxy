@@ -43,6 +43,7 @@ func InitBlacklist(cfg *config.Config) error {
 
 	for _, entry := range list.Entries {
 		user, repo := splitUserRepo(entry)
+		user, repo = normalizeOwnerRepo(user, repo)
 		switch {
 		case repo == "" || repo == "*":
 			instance.userSet[user] = struct{}{}
@@ -63,6 +64,8 @@ func CheckBlacklist(username, repo string) bool {
 	if instance == nil || !instance.initialized {
 		return false
 	}
+
+	username, repo = normalizeOwnerRepo(username, repo)
 
 	// 先检查用户级黑名单
 	if _, exists := instance.userSet[username]; exists {

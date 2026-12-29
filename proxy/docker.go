@@ -3,6 +3,7 @@ package proxy
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -49,6 +50,193 @@ var (
 		"index":     {},
 	}
 )
+
+var (
+	builtinRegistryHosts = map[string]struct{}{
+		"registry-1.docker.io": {},
+		"docker.io":            {},
+		"ghcr.io":              {},
+	}
+	builtinRedirectHosts = map[string]struct{}{
+		"production.cloudfront.docker.com":            {},
+		"pkg-containers.githubusercontent.com":        {},
+		"objects.githubusercontent.com":               {},
+		"release-assets.githubusercontent.com":        {},
+		"github-registry-files.githubusercontent.com": {},
+	}
+	builtinAuthRealmHosts = map[string]struct{}{
+		"auth.docker.io":       {},
+		"ghcr.io":              {},
+		"registry-1.docker.io": {},
+		"docker.io":            {},
+	}
+)
+
+// validRegistryHost 校验 registry host[:port] 语法：
+// 非空、不含 @ / ? #、不含 ..、仅 [a-z0-9.-] 加可选合法端口。
+func validRegistryHost(host string) bool {
+	if host == "" || host != strings.TrimSpace(host) {
+		return false
+	}
+	h := strings.ToLower(host)
+	if strings.ContainsAny(h, "@/?#") || strings.Contains(h, "..") {
+		return false
+	}
+	hostPart := h
+	if i := strings.LastIndexByte(h, ':'); i >= 0 {
+		portStr := h[i+1:]
+		hostPart = h[:i]
+		if portStr == "" {
+			return false
+		}
+		port, err := strconv.Atoi(portStr)
+		if err != nil || port < 1 || port > 65535 {
+			return false
+		}
+	}
+	if hostPart == "" {
+		return false
+	}
+	for _, ch := range hostPart {
+		if (ch >= 'a' && ch <= 'z') || (ch >= '0' && ch <= '9') || ch == '.' || ch == '-' {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// registryTargetAllowed 判断 Docker registry 目标主机是否在允许范围内：
+// 内置 registry ∪ 配置中 host 形态的 docker.target ∪ docker.allowedRegistries。
+func registryTargetAllowed(cfg *config.Config, host string) bool {
+	if !validRegistryHost(host) {
+		return false
+	}
+	h := strings.ToLower(host)
+	if _, ok := builtinRegistryHosts[h]; ok {
+		return true
+	}
+	if cfg == nil {
+		return false
+	}
+	if target := strings.ToLower(strings.TrimSpace(cfg.Docker.Target)); validRegistryHost(target) &&
+		(strings.Contains(target, ".") || strings.Contains(target, ":")) && target == h {
+		return true
+	}
+	for _, allowed := range cfg.Docker.AllowedRegistries {
+		a := strings.ToLower(strings.TrimSpace(allowed))
+		if validRegistryHost(a) && a == h {
+			return true
+		}
+	}
+	return false
+}
+
+// configuredRegistryTargetHost 返回配置里 host 形态的目标 registry。
+func configuredRegistryTargetHost(cfg *config.Config) string {
+	if cfg == nil {
+		return ""
+	}
+	target := strings.ToLower(strings.TrimSpace(cfg.Docker.Target))
+	switch target {
+	case "ghcr":
+		return "ghcr.io"
+	case "dockerhub":
+		return "registry-1.docker.io"
+	case "":
+		return ""
+	default:
+		if validRegistryHost(target) && (strings.Contains(target, ".") || strings.Contains(target, ":")) {
+			return target
+		}
+		return ""
+	}
+}
+
+// dockerRedirectAllowed 校验 registry 302/307 Location 是否允许跟随。
+func dockerRedirectAllowed(cfg *config.Config, u *url.URL) bool {
+	if u == nil || strings.ToLower(u.Scheme) != "https" || u.User != nil {
+		return false
+	}
+	hostname := strings.ToLower(u.Hostname())
+	if hostname == "" {
+		return false
+	}
+	fullHost := strings.ToLower(u.Host)
+	port := u.Port()
+	if _, ok := builtinRedirectHosts[hostname]; ok {
+		return port == "" || port == "443"
+	}
+	allowedHost := func(entry string) bool {
+		e := strings.ToLower(strings.TrimSpace(entry))
+		if !validRegistryHost(e) {
+			return false
+		}
+		if strings.Contains(e, ":") {
+			return fullHost == e
+		}
+		return hostname == e && (port == "" || port == "443")
+	}
+	if cfg != nil {
+		for _, allowed := range cfg.Docker.AllowedRegistries {
+			if allowedHost(allowed) {
+				return true
+			}
+		}
+		if targetHost := configuredRegistryTargetHost(cfg); targetHost != "" {
+			if allowedHost(targetHost) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dockerAuthRealmAllowed 校验认证挑战返回的 realm 是否指向允许的认证主机。
+func dockerAuthRealmAllowed(cfg *config.Config, u *url.URL) bool {
+	if u == nil || strings.ToLower(u.Scheme) != "https" || u.User != nil {
+		return false
+	}
+	hostname := strings.ToLower(u.Hostname())
+	if hostname == "" {
+		return false
+	}
+	if _, ok := builtinAuthRealmHosts[hostname]; ok {
+		return true
+	}
+	hostPart := func(entry string) string {
+		e := strings.ToLower(strings.TrimSpace(entry))
+		if !validRegistryHost(e) {
+			return ""
+		}
+		if i := strings.LastIndexByte(e, ':'); i >= 0 {
+			return e[:i]
+		}
+		return e
+	}
+	if cfg != nil {
+		for _, allowed := range cfg.Docker.AllowedRegistries {
+			if h := hostPart(allowed); h != "" && hostname == h {
+				return true
+			}
+		}
+		if targetHost := configuredRegistryTargetHost(cfg); targetHost != "" {
+			if h := hostPart(targetHost); h != "" && hostname == h {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dockerTokenCacheKey 将 registry 纳入缓存键，避免不同 registry 之间复用/投毒 token。
+func dockerTokenCacheKey(target string, img *imageInfo) string {
+	image := ""
+	if img != nil {
+		image = img.Image
+	}
+	return strings.ToLower(target) + "/" + image
+}
 
 // 处理路径各种情况
 func OciWithImageRouting(cfg *config.Config) touka.HandlerFunc {
@@ -114,6 +302,11 @@ func OciWithImageRouting(cfg *config.Config) touka.HandlerFunc {
 			default:
 				target = cfg.Docker.Target
 			}
+		}
+
+		if !registryTargetAllowed(cfg, target) {
+			ErrorPage(c, NewErrorWithStatusLookup(403, "Docker registry target not allowed"))
+			return
 		}
 
 		ociPath = ociPath[i+1:]
@@ -190,11 +383,20 @@ func OciWithImageRouting(cfg *config.Config) touka.HandlerFunc {
 		if query := c.GetReqQueryString(); query != "" {
 			finalreqUrl += "?" + query
 		}
+		finalreqUrl = stripProxyAuthQuery(finalreqUrl, cfg)
 
 		iInfo = &imageInfo{
 			User:  user,
 			Repo:  repo,
 			Image: imageNameForAuth,
+		}
+
+		requestPath := c.GetRequestURIPath()
+		if listCheck(cfg, c, "oci", user, repo, requestPath) {
+			return
+		}
+		if authCheck(c, cfg, "oci", requestPath) {
+			return
 		}
 
 		GhcrRequest(c.Request.Context(), c, finalreqUrl, iInfo, cfg, target)
@@ -214,6 +416,10 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 	ghcrclient := c.GetHTTPC()
 	bodyByte, err := c.GetReqBodyFull()
 	if err != nil {
+		if errors.Is(err, touka.ErrBodyTooLarge) {
+			ErrorPage(c, NewErrorWithStatusLookup(413, "Request body too large"))
+			return
+		}
 		HandleError(c, fmt.Sprintf("Failed to read request body: %v", err))
 		return
 	}
@@ -232,6 +438,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 
 	// 复制客户端请求的头部到代理请求
 	copyHeader(c.Request.Header, req.Header)
+	stripProxyAuthHeader(cfg, req.Header)
 
 	// 确保 Accept 头部被正确设置
 	if acceptHeader, ok := c.Request.Header["Accept"]; ok {
@@ -243,7 +450,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 
 	// 尝试从缓存中获取并使用认证令牌
 	if image != nil && image.Image != "" {
-		token, exist := cache.Get(image.Image)
+		token, exist := cache.Get(dockerTokenCacheKey(target, image))
 		if exist {
 			req.Header.Set("Authorization", "Bearer "+token)
 		}
@@ -270,7 +477,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 				return
 			}
 			// 获取新的认证令牌
-			token := ChallengeReq(target, image, ctx, c)
+			token := ChallengeReq(target, image, ctx, c, cfg)
 
 			if token != "" {
 				c.Debugf("Successfully obtained auth token. Retrying request.")
@@ -278,7 +485,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 
 				// 更新kv
 				c.Debugf("Update Cache Token: %s", token)
-				cache.Put(image.Image, token)
+				cache.Put(dockerTokenCacheKey(target, image), token)
 
 				// 重新构建并发送请求
 				rb_retry := ghcrclient.NewRequestBuilder(method, u)
@@ -293,6 +500,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 				}
 
 				copyHeader(c.Request.Header, req_retry.Header) // 复制原始头部
+				stripProxyAuthHeader(cfg, req_retry.Header)
 				if acceptHeader, ok := c.Request.Header["Accept"]; ok {
 					req_retry.Header["Accept"] = acceptHeader
 				}
@@ -339,6 +547,12 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 			c.Debugf("Resolved relative redirect to absolute URL: %s", redirectURL.String())
 		}
 
+		if !dockerRedirectAllowed(cfg, redirectURL) {
+			_ = resp.Body.Close()
+			ErrorPage(c, NewErrorWithStatusLookup(403, "Registry redirect not allowed"))
+			return
+		}
+
 		c.Debugf("Handling redirect. Status: %d, Final Location: %s", resp.StatusCode, redirectURL.String())
 		_ = resp.Body.Close() // 明确关闭重定向响应的响应体, 因为我们将发起新请求
 
@@ -363,7 +577,7 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 	// 如果最终响应是 404, 则读取响应体并返回自定义错误页面
 	if resp.StatusCode == 404 {
 		defer resp.Body.Close() // 使用defer确保在函数返回前关闭响应体
-		bodyBytes, err := io.ReadAll(resp.Body)
+		bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		if err != nil {
 			c.Warnf("Failed to read upstream 404 response body: %v", err)
 		} else {
@@ -425,7 +639,7 @@ type AuthToken struct {
 }
 
 // ChallengeReq 执行认证挑战流程, 获取新的认证令牌
-func ChallengeReq(target string, image *imageInfo, ctx context.Context, c *touka.Context) (token string) {
+func ChallengeReq(target string, image *imageInfo, ctx context.Context, c *touka.Context, cfg *config.Config) (token string) {
 	var resp401 *http.Response
 	var req401 *http.Request
 	var err error
@@ -456,11 +670,21 @@ func ChallengeReq(target string, image *imageInfo, ctx context.Context, c *touka
 		return
 	}
 
+	realmURL, err := url.Parse(bearer.Realm)
+	if err != nil {
+		c.Errorf("Failed to parse auth realm: %v", err)
+		return
+	}
+	if !dockerAuthRealmAllowed(cfg, realmURL) {
+		c.Errorf("Auth realm not allowed: %s", bearer.Realm)
+		return
+	}
+
 	// 构建认证范围 (scope), 通常是 repository:<image_name>:pull
 	scope := fmt.Sprintf("repository:%s:pull", image.Image)
 
 	// 使用解析到的 Realm 和 Service, 以及 scope 请求认证令牌
-	getAuthRB := ghcrclient.NewRequestBuilder("GET", bearer.Realm).
+	getAuthRB := ghcrclient.NewRequestBuilder("GET", realmURL.String()).
 		NoDefaultHeaders().
 		WithContext(ctx).
 		SetHeader("Host", bearer.Service).
@@ -481,7 +705,7 @@ func ChallengeReq(target string, image *imageInfo, ctx context.Context, c *touka
 	defer authResp.Body.Close() // 确保响应体关闭
 
 	// 读取认证响应体
-	bodyBytes, err := io.ReadAll(authResp.Body)
+	bodyBytes, err := io.ReadAll(io.LimitReader(authResp.Body, 64*1024))
 	if err != nil {
 		c.Errorf("Failed to read auth response body: %v", err)
 		return

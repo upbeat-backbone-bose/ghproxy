@@ -32,7 +32,7 @@ func AuthHandler(c *touka.Context, cfg *config.Config) (isValid bool, err error)
 		return isValid, err
 	} else if cfg.Auth.Method == "" {
 		c.Errorf("Auth method not set")
-		return true, nil
+		return false, fmt.Errorf("auth method not set")
 	} else {
 		c.Errorf("Auth method not supported %s", cfg.Auth.Method)
 		return false, fmt.Errorf("%s", fmt.Sprintf("Auth method %s not supported", cfg.Auth.Method))

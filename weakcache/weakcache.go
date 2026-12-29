@@ -122,55 +122,41 @@ func (c *Cache[T]) Put(key string, value T) {
 }
 
 // Get 从缓存中获取值。返回获取到的值和是否存在/是否有效。
-// 这是导出的方法。
+// 全程持写锁：读取 entry.Expiration/entry.Value 与 Put 的写入互斥，避免 data race。
 func (c *Cache[T]) Get(key string) (T, bool) {
-	c.mu.RLock() // 先读锁
-	// 从 data map 中获取弱引用，wp 的类型现在是 weak.Pointer[cacheEntry[T]]
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	var zero T
+
 	wp, ok := c.data[key]
-	c.mu.RUnlock() // 立即释放读锁，如果需要写操作（removeEntry）可以获得锁
-
-	var zero T // 零值
-
 	if !ok {
 		return zero, false
 	}
 
-	// 尝试获取实际的 cacheEntry 指针
-	// wp.Value() 返回 *cacheEntry[T]， entry 的类型现在是 *cacheEntry[T]
 	entry := wp.Value()
-
 	if entry == nil {
-		// 对象已被GC回收，需要清理此弱引用
-		c.removeEntry(key) // 内部会加写锁
+		// 对象已被 GC 回收，清理该弱引用
+		delete(c.data, key)
+		if elem, ok := c.fifoMap[key]; ok {
+			c.fifoList.Remove(elem)
+			delete(c.fifoMap, key)
+		}
 		return zero, false
 	}
 
-	// 检查过期时间 (通过 entry 指针访问字段)
 	if time.Now().After(entry.Expiration) {
 		// 逻辑上已过期
-		c.removeEntry(key) // 内部会加写锁
+		delete(c.data, key)
+		if elem, ok := c.fifoMap[key]; ok {
+			c.fifoList.Remove(elem)
+			delete(c.fifoMap, key)
+		}
 		return zero, false
 	}
 
 	// 在 FIFO 缓存中，Get 操作不改变项在链表中的位置
-	return entry.Value, true // 通过 entry 指针访问值字段
-}
-
-// removeEntry 从缓存中移除项。
-// 这个方法是内部使用的，不导出。需要被调用者确保持有写锁，或者内部自己加锁。
-// 考虑到 Get 和 cleanupLoop 可能会调用，让其内部自己加锁更安全。
-func (c *Cache[T]) removeEntry(key string) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-
-	// 从 data map 中删除
-	delete(c.data, key)
-
-	// 从 FIFO 链表和 fifoMap 中删除
-	if elem, ok := c.fifoMap[key]; ok {
-		c.fifoList.Remove(elem)
-		delete(c.fifoMap, key)
-	}
+	return entry.Value, true
 }
 
 // evictIfNeeded 检查是否需要淘汰最老（FIFO 链表尾部）的项。

@@ -40,12 +40,14 @@ debug = false
 
 // ServerConfig 定义服务器相关的配置
 type ServerConfig struct {
-	Port      int    `toml:"port" wanf:"port"`
-	Host      string `toml:"host" wanf:"host"`
-	SizeLimit int    `toml:"sizeLimit" wanf:"sizeLimit"`
-	MemLimit  int64  `toml:"memLimit" wanf:"memLimit"`
-	Cors      string `toml:"cors" wanf:"cors"`
-	Debug     bool   `toml:"debug" wanf:"debug"`
+	Port               int    `toml:"port" wanf:"port"`
+	Host               string `toml:"host" wanf:"host"`
+	SizeLimit          int    `toml:"sizeLimit" wanf:"sizeLimit"`
+	MemLimit           int64  `toml:"memLimit" wanf:"memLimit"`
+	Cors               string `toml:"cors" wanf:"cors"`
+	Debug              bool   `toml:"debug" wanf:"debug"`
+	TrustProxyHeaders  bool   `toml:"trustProxyHeaders" wanf:"trustProxyHeaders"`
+	MaxRequestBodySize int64  `toml:"maxRequestBodySize" wanf:"maxRequestBodySize"`
 }
 
 /*
@@ -205,11 +207,31 @@ test = "test123"
 */
 // DockerConfig 定义 Docker 相关的配置
 type DockerConfig struct {
-	Enabled         bool              `toml:"enabled" wanf:"enabled"`
-	Target          string            `toml:"target" wanf:"target"`
-	Auth            bool              `toml:"auth" wanf:"auth"`
-	Credentials     map[string]string `toml:"credentials" wanf:"credentials"`
-	AuthPassThrough bool              `toml:"authPassThrough" wanf:"authPassThrough"`
+	Enabled           bool              `toml:"enabled" wanf:"enabled"`
+	Target            string            `toml:"target" wanf:"target"`
+	Auth              bool              `toml:"auth" wanf:"auth"`
+	Credentials       map[string]string `toml:"credentials" wanf:"credentials"`
+	AuthPassThrough   bool              `toml:"authPassThrough" wanf:"authPassThrough"`
+	AllowedRegistries []string          `toml:"allowedRegistries" wanf:"allowedRegistries"`
+}
+
+// Validate 校验配置的合法性与安全不变量。
+// 启用鉴权时必须显式配置合法的 method 与非空 token，否则拒绝启动（fail-closed）。
+func (c *Config) Validate() error {
+	if c == nil {
+		return fmt.Errorf("nil config")
+	}
+	if c.Auth.Enabled {
+		switch c.Auth.Method {
+		case "header", "parameters":
+		default:
+			return fmt.Errorf("invalid auth.method %q: must be \"header\" or \"parameters\"", c.Auth.Method)
+		}
+		if c.Auth.Token == "" {
+			return fmt.Errorf("invalid auth.token: must not be empty when auth is enabled")
+		}
+	}
+	return nil
 }
 
 // LoadConfig 从配置文件加载配置
@@ -217,11 +239,15 @@ func LoadConfig(filePath string) (*Config, error) {
 	exist, filePath2read := FileExists(filePath)
 	if !exist {
 		// 楔入配置文件
-		err := DefaultConfig().WriteConfig(filePath)
+		def := DefaultConfig()
+		err := def.WriteConfig(filePath)
 		if err != nil {
 			return nil, err
 		}
-		return DefaultConfig(), nil
+		if err := def.Validate(); err != nil {
+			return nil, err
+		}
+		return def, nil
 	}
 	var config Config
 	ext := filepath.Ext(filePath2read)
@@ -229,10 +255,16 @@ func LoadConfig(filePath string) (*Config, error) {
 		if err := wanf.DecodeFile(filePath2read, &config); err != nil {
 			return nil, err
 		}
+		if err := config.Validate(); err != nil {
+			return nil, err
+		}
 		return &config, nil
 	}
 
 	if _, err := toml.DecodeFile(filePath2read, &config); err != nil {
+		return nil, err
+	}
+	if err := config.Validate(); err != nil {
 		return nil, err
 	}
 	return &config, nil
@@ -297,12 +329,14 @@ func FileExists(filename string) (bool, string) {
 func DefaultConfig() *Config {
 	return &Config{
 		Server: ServerConfig{
-			Port:      8080,
-			Host:      "0.0.0.0",
-			SizeLimit: 125,
-			MemLimit:  0,
-			Cors:      "*",
-			Debug:     false,
+			Port:               8080,
+			Host:               "0.0.0.0",
+			SizeLimit:          125,
+			MemLimit:           0,
+			Cors:               "*",
+			Debug:              false,
+			TrustProxyHeaders:  false,
+			MaxRequestBodySize: 32,
 		},
 		Httpc: HttpcConfig{
 			Mode:                "auto",
@@ -375,6 +409,7 @@ func DefaultConfig() *Config {
 			Credentials: map[string]string{
 				"testpass": "test123",
 			},
+			AllowedRegistries: []string{},
 		},
 	}
 }

@@ -5,6 +5,8 @@ sizeLimit = 125 # MB
 memLimit = 0 # MB
 cors = "*" # "*"/"" -> "*" ; "nil" -> "" ;
 debug = false
+trustProxyHeaders = false # 仅在受信任反向代理后面才设为 true
+maxRequestBodySize = 32 # MB
 
 [httpc]
 mode = "auto" # "auto" or "advanced"
@@ -75,6 +77,7 @@ url = "socks5://127.0.0.1:1080" # "http://127.0.0.1:7890"
 enabled = false
 target = "dockerhub" # ghcr/dockerhub/ custom
 auth = false
+allowedRegistries = []  # 额外允许的目标 registry host[:port]
 [docker.credentials]
 user1 = "testpass"
 test = "test123"
