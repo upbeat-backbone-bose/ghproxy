@@ -9,3 +9,4 @@ repos
 pages
 *_test
 coverage.out
+coverage-gate.*.out

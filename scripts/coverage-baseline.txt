@@ -2,9 +2,11 @@
 # 语义：低于该值即判定门禁失败（测试被删减或新增了未测试的代码）。
 # 取值方式：从实测覆盖率向下截断到 0.1 生成，之后只准升不准降；
 # 新增代码应同时补充测试并上调对应阈值。
-# 升级 Go 工具链后必须用 `bash scripts/coverage-gate.sh --print` 重新生成基线，
+# 升级 Go 工具链后先运行 `bash scripts/coverage-gate.sh --print` 查看实测值，
+# 再按向下截断规则人工更新本文件（--print 只打印到 stdout，不会写本文件）；
 # 不得为了“让流水线变绿”而下调阈值（那等于悄悄拆掉门禁）。
-# 新增的包必须在这里显式登记阈值，否则覆盖率门禁会 fail-closed 失败。
+# 新增的包必须在这里显式登记阈值；total 行必须保留。
+# 缺少任何包条目或缺少 total 行，覆盖率门禁都会 fail-closed 失败。
 ghproxy 41.9
 ghproxy/api 100.0
 ghproxy/auth 94.4

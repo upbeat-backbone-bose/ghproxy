@@ -51,6 +51,8 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          ref: main
       - name: 加载版本号
         run: |
           if [ -f DEV-VERSION ]; then

@@ -2,7 +2,7 @@
 # 覆盖率门禁：跑全部测试，按包对比 scripts/coverage-baseline.txt 的最低覆盖率。
 # 用法：bash scripts/coverage-gate.sh [--race] [--print]
 #   --race   Linux/CI 使用 -race（需 CGO + gcc）
-#   --print  只打印实测覆盖率，不做基线比较（生成基线时用）
+#   --print  只打印实测覆盖率，不做基线比较（输出供人工更新基线参考，不会写入基线文件）
 set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
@@ -39,7 +39,9 @@ for arg in "$@"; do
 done
 
 BASELINE="${COVERAGE_BASELINE:-scripts/coverage-baseline.txt}"
-PROFILE="coverage.out"
+# 每次用独立临时文件（当前目录相对路径，Windows 原生 go.exe 也能写）：
+# 既不覆盖/删除用户已有的 coverage.out，也避免两次并发执行互相踩踏。
+PROFILE="$(mktemp coverage-gate.XXXXXX.out)"
 trap 'rm -f "$PROFILE"' EXIT
 
 TEST_ARGS=(-count=1 -covermode=atomic -coverprofile="$PROFILE" ./...)
@@ -78,7 +80,15 @@ if [ ! -f "$BASELINE" ]; then
 fi
 
 FAILED=0
-while read -r pkg min; do
+# 基线必须显式包含 total 总体覆盖率条目：正向 while 只遍历已有行，
+# 若删掉 total 整行而下面只反向检查普通包，总体门禁会被静默绕过。
+if ! awk '$1 == "total" {found=1} END {exit !found}' "$BASELINE"; then
+  echo "FAIL: 基线缺少 total 总体覆盖率条目"
+  FAILED=1
+fi
+# || [ -n "${pkg:-}" ] 处理基线最后一行缺少换行符的情况：
+# read 在 EOF 时若已读到内容会返回非 0，不加此条件会静默漏掉最后一行（恰好是 total）。
+while read -r pkg min || [ -n "${pkg:-}" ]; do
   [ -z "${pkg:-}" ] && continue
   case "$pkg" in \#*) continue ;; esac
   if ! printf '%s' "${min:-}" | grep -Eq '^[0-9]+(\.[0-9]+)?$'; then
@@ -93,10 +103,10 @@ while read -r pkg min; do
     continue
   fi
   if awk -v m="$measured" -v b="$min" 'BEGIN{exit !(m+0 < b+0)}'; then
-    printf 'FAIL: %-32s 实测 %.2f%% < 基线 %.2f%%\n' "$pkg" "$measured" "$min"
+    printf 'FAIL: %-32s 实测 %.4f%% < 基线 %.4f%%\n' "$pkg" "$measured" "$min"
     FAILED=1
   else
-    printf 'PASS: %-32s 实测 %.2f%% >= 基线 %.2f%%\n' "$pkg" "$measured" "$min"
+    printf 'PASS: %-32s 实测 %.4f%% >= 基线 %.4f%%\n' "$pkg" "$measured" "$min"
   fi
 done < "$BASELINE"
 
