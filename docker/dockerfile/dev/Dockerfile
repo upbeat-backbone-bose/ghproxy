@@ -35,7 +35,7 @@ RUN chmod +x /data/${APPLICATION}/${APPLICATION}
 
 FROM alpine:latest
 
-RUN apk add --no-cache curl
+RUN apk upgrade --no-cache && apk add --no-cache curl
 
 ARG APPLICATION=ghproxy
 ARG TARGETOS
