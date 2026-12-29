@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"ghproxy/config"
 	"net/http"
@@ -19,6 +20,10 @@ func GitReq(ctx context.Context, c *touka.Context, u string, cfg *config.Config,
 
 	reqBodyReader, err := c.GetReqBodyBuffer()
 	if err != nil {
+		if errors.Is(err, touka.ErrBodyTooLarge) {
+			ErrorPage(c, NewErrorWithStatusLookup(413, "Request body too large"))
+			return
+		}
 		HandleError(c, fmt.Sprintf("Failed to read request body: %v", err))
 		return
 	}
@@ -105,7 +110,7 @@ func GitReq(ctx context.Context, c *touka.Context, u string, cfg *config.Config,
 	}
 
 	for header := range headersToRemove {
-		resp.Header.Del(header)
+		c.DelHeader(header)
 	}
 
 	switch cfg.Server.Cors {

@@ -77,4 +77,5 @@ func setRequestHeaders(c *touka.Context, req *http.Request, cfg *config.Config, 
 			req.Header.Del(key)
 		}
 	}
+	stripProxyAuthHeader(cfg, req.Header)
 }

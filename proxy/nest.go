@@ -64,23 +64,25 @@ func modifyURL(url string, host string, cfg *config.Config) string {
 	return url
 }
 
-// processLinks 处理链接，返回包含处理后数据的 io.Reader
-func processLinks(input io.ReadCloser, host string, cfg *config.Config, c *touka.Context) (readerOut io.Reader, written int64, err error) {
-	pipeReader, pipeWriter := io.Pipe() // 创建 io.Pipe
-	readerOut = pipeReader
+// processLinks 处理链接，返回包含处理后数据的 io.Reader。
+// 错误通过 pipeWriter.CloseWithError 传递给 reader；goroutine 内只使用局部变量，避免与返回值竞态。
+func processLinks(input io.ReadCloser, host string, cfg *config.Config, c *touka.Context) (io.Reader, int64, error) {
+	pipeReader, pipeWriter := io.Pipe()
 
-	go func() { // 在 Goroutine 中执行写入操作
+	go func() {
+		var writeErr error
+
 		defer func() {
 			if pipeWriter != nil { // 确保 pipeWriter 关闭，即使发生错误
-				if err != nil {
-					if closeErr := pipeWriter.CloseWithError(err); closeErr != nil { // 如果有错误，传递错误给 reader
-						c.Errorf("pipeWriter close with error failed: %v, original error: %v", closeErr, err)
+				if writeErr != nil {
+					if closeErr := pipeWriter.CloseWithError(writeErr); closeErr != nil {
+						c.Errorf("pipeWriter close with error failed: %v, original error: %v", closeErr, writeErr)
 					}
 				} else {
-					if closeErr := pipeWriter.Close(); closeErr != nil { // 没有错误，正常关闭
+					if closeErr := pipeWriter.Close(); closeErr != nil {
 						c.Errorf("pipeWriter close failed: %v", closeErr)
-						if err == nil { // 如果之前没有错误，记录关闭错误
-							err = closeErr
+						if writeErr == nil {
+							writeErr = closeErr
 						}
 					}
 				}
@@ -91,24 +93,18 @@ func processLinks(input io.ReadCloser, host string, cfg *config.Config, c *touka
 			if err := input.Close(); err != nil {
 				c.Errorf("input close failed: %v", err)
 			}
-
 		}()
 
-		var bufReader *bufio.Reader
-
-		bufReader = bufio.NewReader(input)
-
-		var bufWriter *bufio.Writer
-
-		bufWriter = bufio.NewWriterSize(pipeWriter, 4096) // 使用 pipeWriter
+		bufReader := bufio.NewReader(input)
+		bufWriter := bufio.NewWriterSize(pipeWriter, 4096) // 使用 pipeWriter
 
 		//确保writer关闭
 		defer func() {
 			if flushErr := bufWriter.Flush(); flushErr != nil {
 				c.Errorf("writer flush failed %v", flushErr)
 				// 如果已经存在错误，则保留。否则，记录此错误。
-				if err == nil {
-					err = flushErr
+				if writeErr == nil {
+					writeErr = flushErr
 				}
 			}
 		}()
@@ -120,31 +116,29 @@ func processLinks(input io.ReadCloser, host string, cfg *config.Config, c *touka
 				if readErr == io.EOF {
 					break // 文件结束
 				}
-				err = fmt.Errorf("读取行错误: %v", readErr) // 传递错误
-				return                                 // Goroutine 中使用 return 返回错误
+				writeErr = fmt.Errorf("读取行错误: %v", readErr)
+				return
 			}
 
 			// 替换所有匹配的 URL
 			modifiedLine := urlPattern.ReplaceAllStringFunc(line, func(originalURL string) string {
-				return modifyURL(originalURL, host, cfg) // 假设 modifyURL 函数已定义
+				return modifyURL(originalURL, host, cfg)
 			})
 
-			n, writeErr := bufWriter.WriteString(modifiedLine)
-			written += int64(n) // 更新写入的字节数
-			if writeErr != nil {
-				err = fmt.Errorf("写入文件错误: %v", writeErr) // 传递错误
-				return                                   // Goroutine 中使用 return 返回错误
+			if _, writeErr2 := bufWriter.WriteString(modifiedLine); writeErr2 != nil {
+				writeErr = fmt.Errorf("写入文件错误: %v", writeErr2)
+				return
 			}
 		}
 
 		// 在返回之前，再刷新一次 (虽然 defer 中已经有 flush，但这里再加一次确保及时刷新)
 		if flushErr := bufWriter.Flush(); flushErr != nil {
-			if err == nil { // 避免覆盖之前的错误
-				err = flushErr
+			if writeErr == nil { // 避免覆盖之前的错误
+				writeErr = flushErr
 			}
-			return // Goroutine 中使用 return 返回错误
+			return
 		}
 	}()
 
-	return readerOut, written, nil // 返回 reader 和 written，error 由 Goroutine 通过 pipeWriter.CloseWithError 传递
+	return pipeReader, 0, nil // error 由 Goroutine 通过 pipeWriter.CloseWithError 传递
 }
