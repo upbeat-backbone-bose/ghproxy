@@ -3,11 +3,11 @@
 0.0.4 - 2026-12-29
 ---
 - SECURITY: 修复错误页 LRU 缓存自死锁（同一缓存键更新或唯一错误页触发逐出会挂死服务）
-- SECURITY: 上游 URL 改由解码路径与 GitHub 域名白名单构造，校验 301/302 重定向并限制 5 跳，修复任意 HTTPS 主机 SSRF 与 `user=="blob"` 时的路径错位
-- SECURITY: Docker/OCI 代理增加 registry / 重定向 / 认证 realm 白名单，`/v2/*` 纳入名单与鉴权检查，token 缓存键加入 registry，响应体读取加限（修复 SSRF、跨 registry token 复用与无界读取）
+- SECURITY: 上游 URL 改由解码路径与 GitHub 域名白名单构造，校验 301/302 重定向（最多跟随 4 次，第 5 次返回 502），修复任意 HTTPS 主机 SSRF 与 `user=="blob"` 时的路径错位
+- SECURITY: Docker/OCI 代理增加 registry / 重定向 / 认证 realm 白名单，除 `/v2/` 发现端点外 `/v2/*` 纳入名单与鉴权检查，token 缓存键加入 registry，响应体读取加限（修复 SSRF、跨 registry token 复用与无界读取）
 - SECURITY: 新增 `server.trustProxyHeaders`（默认 `false`），默认不再信任 `X-Forwarded-For` / `X-Real-IP`，修复 IP 名单与限流绕过
 - SECURITY: 鉴权配置 fail-closed：`auth.enabled=true` 时必须配置合法 `auth.method` 与非空 `auth.token`，否则拒绝启动；修正 `deploy/config.toml` 的 `authMethod` / `authToken` 为 `method` / `token`
-- SECURITY: 黑/白名单匹配规范化大小写与 `.git` 后缀；白名单不再对空 repo 放行；`ForceAllowApiPassList` 仅对 api matcher 生效
+- SECURITY: 黑/白名单匹配规范化大小写与 `.git` 后缀；白名单 repo 级条目不再对空 repo 放行；`ForceAllowApiPassList` 仅对 api matcher 生效
 - SECURITY: 新增 `server.maxRequestBodySize`（默认 32 MB），超限请求体返回 413，限制 `git-upload-pack` 与 Docker 代理的请求体缓冲
 - SECURITY: 外发上游请求剥离代理鉴权 query / header，日志路径不记录 query
 - SECURITY: 黑/白名单初始化失败时启动中止并返回非 0（不再静默 fail-open）
