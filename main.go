@@ -288,7 +288,10 @@ func setInternalRoute(cfg *config.Config, r *touka.Engine) error {
 	return nil
 }
 
-func init() {
+// bootstrap 负责启动前的全部初始化动作。
+// 原本写在 init() 中, 抽成普通函数后包级初始化不再在测试时触发,
+// 因此 go test 不会因为加载配置失败而退出进程。
+func bootstrap() {
 	readFlag()
 	flag.Parse()
 
@@ -332,6 +335,8 @@ func init() {
 }
 
 func main() {
+	bootstrap()
+
 	if showVersion || showHelp {
 		return
 	}
