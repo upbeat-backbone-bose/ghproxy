@@ -258,7 +258,7 @@ func setupPages(cfg *config.Config, r *touka.Engine) {
 	}
 }
 
-var viaString string = "WJQSERVER-STUDIO/GHProxy"
+var viaString string = "upbeat-backbone-bose/GHProxy"
 
 func pageCacheHeader() func(c *touka.Context) {
 	return func(c *touka.Context) {

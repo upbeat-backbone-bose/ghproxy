@@ -1,5 +1,5 @@
 # /bin/bash
-# https://github.com/WJQSERVER-STUDIO/ghproxy
+# https://github.com/upbeat-backbone-bose/ghproxy
 
 ghproxy_dir="/usr/local/ghproxy"
 
@@ -80,18 +80,19 @@ mkdir -p ${ghproxy_dir}/log
 mkdir -p ${ghproxy_dir}/pages
 
 # 获取最新版本号
-VERSION=$(curl -s https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/DEV-VERSION)
-wget -q -O ${ghproxy_dir}/VERSION https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/DEV-VERSION
+VERSION=$(curl -s https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/DEV-VERSION)
+wget -q -O ${ghproxy_dir}/VERSION https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/DEV-VERSION
 
 # 下载ghproxy
-wget -q -O ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz https://github.com/WJQSERVER-STUDIO/ghproxy/releases/download/$VERSION/ghproxy-linux-$ARCH.tar.gz
+wget -q -O ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz https://github.com/upbeat-backbone-bose/ghproxy/releases/download/$VERSION/ghproxy-linux-$ARCH.tar.gz
 install tar
 tar -zxvf ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz -C ${ghproxy_dir}
 chmod +x ${ghproxy_dir}/ghproxy
 
-# 下载pages
-wget -q -O ${ghproxy_dir}/pages/index.html https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/pages/bootstrap/index.html
-wget -q -O ${ghproxy_dir}/pages/favicon.ico https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/pages/bootstrap/favicon.ico
+# 下载pages（完整前端：主题目录 + assets + err 模板，前端无 dev 分支，统一用 main）
+wget -q -O ${ghproxy_dir}/pages.tar.gz https://github.com/upbeat-backbone-bose/GHProxy-Frontend/archive/refs/heads/main.tar.gz
+tar -xzf ${ghproxy_dir}/pages.tar.gz --strip-components=1 -C ${ghproxy_dir}/pages
+rm -f ${ghproxy_dir}/pages.tar.gz
 
 
 # 下载配置文件
@@ -100,7 +101,7 @@ if [ -f ${ghproxy_dir}/config/config.toml ]; then
     echo "[WARNING] 请检查配置文件是否正确，DEV版本升级时请注意配置文件兼容性"
     sleep 2
 else
-    wget -q -O ${ghproxy_dir}/config/config.toml https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/deploy/config.toml
+    wget -q -O ${ghproxy_dir}/config/config.toml https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/config.toml
 fi
 
 # 替换 port = 8080 
@@ -111,9 +112,15 @@ sed -i "s|logFilePath = \"/usr/local/ghproxy/log/ghproxy.log\"|logFilePath = \"$
 sed -i "s|blacklistFile = \"/usr/local/ghproxy/config/blacklist.json\"|blacklistFile = \"${ghproxy_dir}/config/blacklist.json\"|g" ${ghproxy_dir}/config/config.toml
 sed -i "s|whitelistFile = \"/usr/local/ghproxy/config/whitelist.json\"|whitelistFile = \"${ghproxy_dir}/config/whitelist.json\"|g" ${ghproxy_dir}/config/config.toml
 
+# external 模式下后端用 os.DirFS(staticDir) 从 staticDir 根目录取文件，
+# 所以把配置主题的文件与共享 assets 摊平到 pages/ 根（internal 模式用内嵌副本，不受影响）
+theme=$(grep -E '^[[:space:]]*theme[[:space:]]*=' ${ghproxy_dir}/config/config.toml | head -1 | cut -d'"' -f2)
+cp -a ${ghproxy_dir}/pages/${theme:-bootstrap}/. ${ghproxy_dir}/pages/
+cp -a ${ghproxy_dir}/pages/assets/. ${ghproxy_dir}/pages/
+
 # 下载systemd服务文件
 if [ "$ghproxy_dir" = "/usr/local/ghproxy" ]; then
-    wget -q -O /etc/systemd/system/ghproxy.service https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/deploy/ghproxy.service
+    wget -q -O /etc/systemd/system/ghproxy.service https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/ghproxy.service
 else
 
     cat <<EOF > /etc/systemd/system/ghproxy.service

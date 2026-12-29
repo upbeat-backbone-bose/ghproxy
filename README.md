@@ -1,8 +1,8 @@
 # GHProxy
 
 ![GitHub Release](https://img.shields.io/github/v/release/WJQSERVER-STUDIO/ghproxy?display_name=tag&style=flat)
-![pull](https://img.shields.io/docker/pulls/wjqserver/ghproxy.svg)
-![Docker Image Size (tag)](https://img.shields.io/docker/image-size/wjqserver/ghproxy/latest)
+![pull](https://img.shields.io/docker/pulls/ryachueng/ghproxy.svg)
+![Docker Image Size (tag)](https://img.shields.io/docker/image-size/ryachueng/ghproxy/latest)
 ![GitHub go.mod Go version](https://img.shields.io/github/go-mod/go-version/WJQSERVER-STUDIO/ghproxy)
 [![Go Report Card](https://goreportcard.com/badge/github.com/WJQSERVER-STUDIO/ghproxy)](https://goreportcard.com/report/github.com/WJQSERVER-STUDIO/ghproxy)
 
@@ -44,14 +44,14 @@ https://ghproxy.1888866.xyz/raw.githubusercontent.com/WJQSERVER-STUDIO/tools-sta
 https://ghproxy.1888866.xyz/https://raw.githubusercontent.com/WJQSERVER-STUDIO/tools-stable/main/tools-stable-ghproxy.sh
 
 # 克隆仓库
-git clone https://ghproxy.1888866.xyz/github.com/WJQSERVER-STUDIO/ghproxy.git
-git clone https://ghproxy.1888866.xyz/https://github.com/WJQSERVER-STUDIO/ghproxy.git
+git clone https://ghproxy.1888866.xyz/github.com/upbeat-backbone-bose/ghproxy.git
+git clone https://ghproxy.1888866.xyz/https://github.com/upbeat-backbone-bose/ghproxy.git
 
 # Docker(OCI) 代理
-docker pull gh.example.com/wjqserver/ghproxy
+docker pull gh.example.com/ryachueng/ghproxy
 docker pull gh.example.com/adguard/adguardhome
 
-docker pull gh.example.com/docker.io/wjqserver/ghproxy
+docker pull gh.example.com/docker.io/ryachueng/ghproxy
 docker pull gh.example.com/docker.io/adguard/adguardhome
 
 docker pull gh.example.com/ghcr.io/openfaas/queue-worker 
@@ -66,25 +66,25 @@ docker pull gh.example.com/ghcr.io/openfaas/queue-worker
 - Docker-cli
 
 ```
-docker run -p 7210:8080 -v ./ghproxy/log/run:/data/ghproxy/log -v ./ghproxy/log/caddy:/data/caddy/log -v ./ghproxy/config:/data/ghproxy/config  --restart always wjqserver/ghproxy
+docker run -p 7210:8080 -v ./ghproxy/log/run:/data/ghproxy/log -v ./ghproxy/log/caddy:/data/caddy/log -v ./ghproxy/config:/data/ghproxy/config  --restart always ryachueng/ghproxy
 ```
 
 - Docker-Compose (建议使用)
 
-    参看[docker-compose.yml](https://github.com/WJQSERVER-STUDIO/ghproxy/blob/main/docker/compose/docker-compose.yml)
+    参看[docker-compose.yml](https://github.com/upbeat-backbone-bose/ghproxy/blob/main/docker/compose/docker-compose.yml)
 
 ### 二进制文件部署(不推荐)
 
 一键部署脚本:
 
 ```bash
-wget -O install.sh https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/main/deploy/install.sh && chmod +x install.sh &&./install.sh
+wget -O install.sh https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/install.sh && chmod +x install.sh &&./install.sh
 ```
 
 Dev一键部署脚本:
 
 ```bash
-wget -O install-dev.sh https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghproxy/dev/deploy/install-dev.sh && chmod +x install-dev.sh && ./install-dev.sh
+wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/install-dev.sh && chmod +x install-dev.sh && ./install-dev.sh
 ```
 
 ## 配置说明
@@ -93,7 +93,7 @@ wget -O install-dev.sh https://raw.githubusercontent.com/WJQSERVER-STUDIO/ghprox
 
 ### 前端页面
 
-参看[GHProxy-Frontend](https://github.com/WJQSERVER-STUDIO/GHProxy-Frontend)
+参看[GHProxy-Frontend](https://github.com/upbeat-backbone-bose/GHProxy-Frontend)
 
 ## 文档
 

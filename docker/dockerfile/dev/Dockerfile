@@ -1,9 +1,9 @@
 FROM alpine:latest AS builder
 
-ARG USER=WJQSERVER-STUDIO
+ARG USER=upbeat-backbone-bose
 ARG REPO=ghproxy
 ARG APPLICATION=ghproxy
-ARG BRANCH=dev
+ARG BRANCH=main
 ARG TARGETOS
 ARG TARGETARCH
 ARG TARGETPLATFORM
@@ -34,9 +34,6 @@ FROM alpine:latest
 
 RUN apk add --no-cache curl
 
-ARG USER=WJQSERVER-STUDIO
-ARG REPO=ghproxy
-ARG BRANCH=v3
 ARG APPLICATION=ghproxy
 ARG TARGETOS
 ARG TARGETARCH
