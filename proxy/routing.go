@@ -1,23 +1,15 @@
 package proxy
 
 import (
+	"fmt"
 	"ghproxy/config"
-	"strings"
+	"net/url"
 
 	"github.com/infinite-iroha/touka"
 )
 
 func RoutingHandler(cfg *config.Config) touka.HandlerFunc {
 	return func(c *touka.Context) {
-
-		var shoudBreak bool
-
-		var (
-			rawPath string
-		)
-
-		rawPath = strings.TrimPrefix(c.GetRequestURI(), "/") // 去掉前缀/
-
 		var (
 			user string
 			repo string
@@ -33,27 +25,35 @@ func RoutingHandler(cfg *config.Config) touka.HandlerFunc {
 		}
 
 		ctx := c.Request.Context()
+		requestPath := c.Request.URL.Path
 
-		shoudBreak = listCheck(cfg, c, user, repo, rawPath)
-		if shoudBreak {
+		if listCheck(cfg, c, matcher, user, repo, requestPath) {
 			return
 		}
 
-		shoudBreak = authCheck(c, cfg, matcher, rawPath)
-		if shoudBreak {
+		if authCheck(c, cfg, matcher, requestPath) {
 			return
 		}
 
-		// 处理blob/raw路径
+		var (
+			upstreamURL *url.URL
+			err         error
+		)
 		if matcher == "blob" {
-			rawPath = rawPath[10:]
-			rawPath = "raw.githubusercontent.com" + rawPath
-			rawPath = strings.Replace(rawPath, "/blob/", "/", 1)
-			matcher = "raw"
+			upstreamURL, err = blobUpstreamURL(user, repo, c.Param("filepath"), c.Request.URL.RawQuery)
+			if err == nil {
+				matcher = "raw"
+			}
+		} else {
+			upstreamURL, err = upstreamURLFromPath(requestPath, c.Request.URL.RawQuery)
+		}
+		if err != nil {
+			ErrorPage(c, NewErrorWithStatusLookup(400, fmt.Sprintf("Invalid upstream URL: %v", err)))
+			c.Warnf("%s %s %s %s %s Invalid upstream URL: %v", c.ClientIP(), c.Request.Method, c.Request.URL.Path, c.UserAgent(), c.Request.Proto, err)
+			return
 		}
 
-		// 为rawpath加入https:// 头
-		rawPath = "https://" + rawPath
+		rawPath := stripProxyAuthQuery(upstreamURL.String(), cfg)
 
 		switch matcher {
 		case "releases", "blob", "raw", "gist", "api":
@@ -62,7 +62,7 @@ func RoutingHandler(cfg *config.Config) touka.HandlerFunc {
 			GitReq(ctx, c, rawPath, cfg, "git")
 		default:
 			ErrorPage(c, NewErrorWithStatusLookup(500, "Matched But Not Matched"))
-			c.Errorf("Matched But Not Matched Path: %s rawPath: %s matcher: %s", c.GetRequestURIPath(), rawPath, matcher)
+			c.Errorf("Matched But Not Matched Path: %s rawPath: %s matcher: %s", c.GetRequestURIPath(), c.Request.URL.Path, matcher)
 			return
 		}
 	}

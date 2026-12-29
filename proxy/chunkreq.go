@@ -6,29 +6,31 @@ import (
 	"ghproxy/config"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 
 	"github.com/WJQSERVER-STUDIO/go-utils/limitreader"
 	"github.com/infinite-iroha/touka"
 )
 
+const maxUpstreamRedirects = 5
+
 func ChunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *config.Config, matcher string) {
+	chunkedProxyRequest(ctx, c, u, cfg, matcher, 0)
+}
+
+func chunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *config.Config, matcher string, depth int) {
+
+	if depth >= maxUpstreamRedirects {
+		ErrorPage(c, NewErrorWithStatusLookup(502, "Too many upstream redirects"))
+		return
+	}
 
 	var (
 		req  *http.Request
 		resp *http.Response
 		err  error
 	)
-
-	go func() {
-		<-ctx.Done()
-		if resp != nil && resp.Body != nil {
-			resp.Body.Close()
-		}
-		if req != nil && req.Body != nil {
-			req.Body.Close()
-		}
-	}()
 
 	rb := client.NewRequestBuilder(c.Request.Method, u)
 	rb.NoDefaultHeaders()
@@ -49,6 +51,9 @@ func ChunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 		HandleError(c, fmt.Sprintf("Failed to send request: %v", err))
 		return
 	}
+	defer resp.Body.Close()
+	stop := context.AfterFunc(ctx, func() { resp.Body.Close() })
+	defer stop()
 
 	// 错误处理(404)
 	if resp.StatusCode == 404 {
@@ -65,8 +70,18 @@ func ChunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 			if err != nil {
 				c.Errorf("Failed to close response body: %v", err)
 			}
-			c.Infof("Internal Redirecting to %s", finalURL)
-			ChunkedProxyRequest(ctx, c, finalURL, cfg, matcher)
+			var redirectBase *url.URL
+			if resp.Request != nil {
+				redirectBase = resp.Request.URL
+			}
+			redirectURL, redirectErr := allowedUpstreamRedirect(redirectBase, finalURL)
+			if redirectErr != nil {
+				c.Warnf("%s %s %s %s %s Upstream redirect not allowed: %v", c.ClientIP(), c.Request.Method, c.Request.URL.Path, c.UserAgent(), c.Request.Proto, redirectErr)
+				ErrorPage(c, NewErrorWithStatusLookup(502, "Upstream redirect not allowed"))
+				return
+			}
+			c.Infof("Internal Redirecting to %s", redirectURL.String())
+			chunkedProxyRequest(ctx, c, redirectURL.String(), cfg, matcher, depth+1)
 			return
 		}
 	}
@@ -135,6 +150,9 @@ func ChunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 		var reader io.Reader
 
 		reader, _, err = processLinks(bodyReader, c.Request.Host, cfg, c)
+		if closer, ok := reader.(io.Closer); ok {
+			defer closer.Close()
+		}
 		c.WriteStream(reader)
 		if err != nil {
 			c.Errorf("%s %s %s %s %s Failed to copy response body: %v", c.ClientIP(), c.Request.Method, u, c.UserAgent(), c.Request.Proto, err)

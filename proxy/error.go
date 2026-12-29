@@ -65,6 +65,12 @@ var (
 		StatusText: "页面未找到",
 		HelpInfo:   "抱歉，您访问的页面不存在。",
 	}
+	ErrPayloadTooLarge = &GHProxyErrors{
+		StatusCode: 413,
+		StatusDesc: "Payload Too Large",
+		StatusText: "请求体过大",
+		HelpInfo:   "请求体超过允许的最大大小。",
+	}
 	ErrTooManyRequests = &GHProxyErrors{
 		StatusCode: 429,
 		StatusDesc: "Too Many Requests",
@@ -106,6 +112,7 @@ func init() {
 		ErrAuthHeaderUnavailable.StatusCode: ErrAuthHeaderUnavailable,
 		ErrForbidden.StatusCode:             ErrForbidden,
 		ErrNotFound.StatusCode:              ErrNotFound,
+		ErrPayloadTooLarge.StatusCode:       ErrPayloadTooLarge,
 		ErrTooManyRequests.StatusCode:       ErrTooManyRequests,
 		ErrInternalServerError.StatusCode:   ErrInternalServerError,
 		ErrBadGateway.StatusCode:            ErrBadGateway,
@@ -199,16 +206,11 @@ func NewSizedLRUCache(maxBytes int64) (*SizedLRUCache, error) {
 		maxBytes: maxBytes,
 	}
 
-	// 创建内部 LRU 缓存，并提供一个 OnEvictedFunc 回调函数。
-	// 当内部 LRU 缓存因其自身的条目容量限制或 RemoveOldest 方法被调用而逐出条目时，
-	// 此回调函数会被执行，从而更新 currentBytes。
+	// 不使用 OnEvicted 回调：回调会在 Add/RemoveOldest 持有内部锁时同步执行，
+	// 若回调再去获取 c.mu 会与 Add 已持有的 c.mu 形成自死锁（Go mutex 不可重入）。
+	// currentBytes 全部由 Add 在 c.mu 下手工维护。
 	var err error
-	//c.cache, err = lru.NewWithEvict[string, []byte](10000, func(key string, value []byte) {
-	c.cache, err = lru.NewWithEvict(10000, func(key string, value []byte) {
-		c.mu.Lock()
-		defer c.mu.Unlock()
-		c.currentBytes -= int64(len(value))
-	})
+	c.cache, err = lru.New[string, []byte](10000)
 	if err != nil {
 		return nil, err
 	}
@@ -217,12 +219,14 @@ func NewSizedLRUCache(maxBytes int64) (*SizedLRUCache, error) {
 
 // Get 从缓存中检索值。
 func (c *SizedLRUCache) Get(key string) ([]byte, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	return c.cache.Get(key)
 }
 
 // Add 向缓存中添加或更新一个键值对，并在必要时执行逐出以满足字节限制。
 func (c *SizedLRUCache) Add(key string, value []byte) {
-	c.mu.Lock() // 保护 currentBytes 和逐出逻辑
+	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	itemSize := int64(len(value))
@@ -233,22 +237,27 @@ func (c *SizedLRUCache) Add(key string, value []byte) {
 	}
 
 	// 如果键已存在，则首先从 currentBytes 中减去旧值的大小，并从内部 LRU 中移除旧条目。
-	if oldVal, ok := c.cache.Get(key); ok {
+	if oldVal, ok := c.cache.Peek(key); ok {
 		c.currentBytes -= int64(len(oldVal))
 		c.cache.Remove(key)
 	}
 
 	// 主动逐出最旧的条目，直到有足够的空间容纳新条目。
 	for c.currentBytes+itemSize > c.maxBytes && c.cache.Len() > 0 {
-		_, _, existed := c.cache.RemoveOldest()
-		if !existed {
+		_, evicted, ok := c.cache.RemoveOldest()
+		if !ok {
 			break
 		}
+		c.currentBytes -= int64(len(evicted))
+	}
+
+	if c.currentBytes+itemSize > c.maxBytes {
+		return
 	}
 
 	// 添加新条目到内部 LRU 缓存。
 	c.cache.Add(key, value)
-	c.currentBytes += itemSize // 手动增加新条目的大小到 currentBytes。
+	c.currentBytes += itemSize
 }
 
 const maxErrorPageCacheBytes = 512 * 1024 // 错误页面缓存的最大容量：512KB
