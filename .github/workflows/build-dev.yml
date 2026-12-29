@@ -20,7 +20,12 @@ jobs:
       - name: 加载版本号
         run: |
           if [ -f DEV-VERSION ]; then
-            echo "VERSION=$(cat DEV-VERSION)" >> $GITHUB_ENV
+            VERSION_VALUE="$(tr -d '\r\n' < DEV-VERSION)"
+            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+              echo "Invalid version content in DEV-VERSION" >&2
+              exit 1
+            fi
+            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
           else
             echo "DEV-VERSION file not found!" && exit 1
           fi
@@ -61,7 +66,12 @@ jobs:
       - name: 加载版本号
         run: |
           if [ -f DEV-VERSION ]; then
-            echo "VERSION=$(cat DEV-VERSION)" >> $GITHUB_ENV
+            VERSION_VALUE="$(tr -d '\r\n' < DEV-VERSION)"
+            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+              echo "Invalid version content in DEV-VERSION" >&2
+              exit 1
+            fi
+            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
           else
             echo "DEV-VERSION file not found!" && exit 1
           fi
@@ -126,7 +136,12 @@ jobs:
       - name: Load VERSION
         run: |
           if [ -f DEV-VERSION ]; then
-            echo "VERSION=$(cat DEV-VERSION)" >> $GITHUB_ENV
+            VERSION_VALUE="$(tr -d '\r\n' < DEV-VERSION)"
+            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+              echo "Invalid version content in DEV-VERSION" >&2
+              exit 1
+            fi
+            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
           else
             echo "DEV-VERSION file not found!" && exit 1
           fi
