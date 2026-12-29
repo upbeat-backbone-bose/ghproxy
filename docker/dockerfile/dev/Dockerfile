@@ -22,10 +22,13 @@ RUN VERSION=$(curl -s https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH
     tar -zxvf /data/${APPLICATION}/${APPLICATION}-${TARGETOS}-${TARGETARCH}.tar.gz -C /data/${APPLICATION} && \
     rm -rf /data/${APPLICATION}/${APPLICATION}-${TARGETOS}-${TARGETARCH}.tar.gz
 
-# 拉取配置
-RUN wget -O /data/${APPLICATION}/config.toml https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/config.toml
-RUN wget -O /data/${APPLICATION}/blacklist.json https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/blacklist.json
-RUN wget -O /data/${APPLICATION}/whitelist.json https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/whitelist.json
+# 拉取配置（必须落在 /data/${APPLICATION}/config/ 下 —— 代码默认读的就是
+# configfile = "/data/ghproxy/config/config.toml"，放上一层会被完全忽略，
+# 启动时退化成 DefaultConfig()（theme=hub）并现写一份默认配置）
+RUN wget -O /data/${APPLICATION}/config/config.toml https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/config.toml
+RUN wget -O /data/${APPLICATION}/config/blacklist.json https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/blacklist.json
+RUN wget -O /data/${APPLICATION}/config/whitelist.json https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/whitelist.json
+RUN wget -O /data/${APPLICATION}/config/ipfilter.json https://raw.githubusercontent.com/${USER}/${REPO}/${BRANCH}/config/ipfilter.json
 
 # 权限
 RUN chmod +x /data/${APPLICATION}/${APPLICATION}
