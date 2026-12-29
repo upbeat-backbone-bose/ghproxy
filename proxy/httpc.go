@@ -60,16 +60,19 @@ func initHTTPClient(cfg *config.Config) *httpc.Client {
 	if cfg.Outbound.Enabled {
 		initTransport(cfg, tr)
 	}
-	if cfg.Server.Debug {
-		client = httpc.New(
-			httpc.WithTransport(tr),
-			httpc.WithDumpLog(),
-		)
-	} else {
-		client = httpc.New(
-			httpc.WithTransport(tr),
-		)
+	// httpc v0.10.1 起 Do() 默认会自动跟随重定向（followRedirect=true）。
+	// 本项目必须拿到上游的 3xx 自己处理：chunkreq.go 的 301/302 分支要把
+	// Location 改写成走代理的地址，docker.go 的 302/307 分支要自己重发请求，
+	// gitreq.go 则要把上游状态码原样透传给 git 客户端。
+	// 所以显式关掉自动跟随，保持与 httpc v0.9.x（直接 RoundTrip，不跟随）一致。
+	opts := []httpc.Option{
+		httpc.WithTransport(tr),
+		httpc.WithFollowRedirects(false),
 	}
+	if cfg.Server.Debug {
+		opts = append(opts, httpc.WithDumpLog())
+	}
+	client = httpc.New(opts...)
 	return client
 }
 
@@ -99,6 +102,9 @@ func initGitHTTPClient(cfg *config.Config) {
 
 	var opts []httpc.Option // 使用切片来收集选项
 	opts = append(opts, httpc.WithTransport(gittr))
+	// 同 initHTTPClient：git 协议依赖上游返回的 302（info/refs → smart 协议），
+	// 不能让 httpc 自动跟随，否则 git 客户端拿不到重定向。
+	opts = append(opts, httpc.WithFollowRedirects(false))
 	var protocolsConfig httpc.ProtocolsConfig
 
 	if cfg.GitClone.ForceH2C {
