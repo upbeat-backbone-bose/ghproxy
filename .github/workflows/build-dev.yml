@@ -11,6 +11,10 @@ on:
 jobs:
   prepare:
     runs-on: ubuntu-latest
+    # fork 的默认 workflow 权限是 read，GITHUB_TOKEN 无法创建 release（403）；
+    # 这里显式声明需要的最小权限，不依赖仓库级设置。
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
       - name: 加载版本号
@@ -40,6 +44,9 @@ jobs:
   build:
     runs-on: ubuntu-latest
     needs: prepare
+    # 向 release 上传构建产物需要写权限
+    permissions:
+      contents: write
     strategy:
       matrix:
         goos: [linux, darwin, freebsd]
@@ -104,6 +111,9 @@ jobs:
   docker:
     runs-on: ubuntu-latest
     needs: build
+    # 只需读取源码；推镜像走 Docker Hub secret，不涉及 GITHUB_TOKEN
+    permissions:
+      contents: read
     env:
       IMAGE_NAME: ryachueng/ghproxy
       DOCKERFILE: docker/dockerfile/dev/Dockerfile
