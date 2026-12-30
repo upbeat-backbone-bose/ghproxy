@@ -87,6 +87,8 @@ Dev一键部署脚本:
 wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/install-dev.sh && chmod +x install-dev.sh && ./install-dev.sh
 ```
 
+两个脚本里的仓库地址都收敛在脚本顶部的变量区（`BACKEND_REPO` / `FRONTEND_REPO`），换源时只需改这两行。
+
 ## 配置说明
 
 参看[项目文档](https://github.com/WJQSERVER-STUDIO/ghproxy/blob/main/docs/config.md)

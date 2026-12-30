@@ -1,3 +1,4 @@
 # shell 脚本必须保持 LF：
 # 本机 core.autocrlf=true 会把工作树写成 CRLF，bash 执行时会报 $'\r': command not found。
-scripts/*.sh text eol=lf
+# 覆盖全仓所有 .sh（deploy/ 下的安装脚本同样要能在 Linux 上直接跑）。
+*.sh text eol=lf

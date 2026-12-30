@@ -1,6 +1,17 @@
 # /bin/bash
 # https://github.com/upbeat-backbone-bose/ghproxy
 
+# 仓库地址：换源（自己的 fork / 镜像）只改下面这组变量
+BACKEND_REPO="upbeat-backbone-bose/ghproxy"
+FRONTEND_REPO="upbeat-backbone-bose/GHProxy-Frontend"
+# 版本文件（相对仓库根）：dev 版读 dev 版本文件，内容形如 4.3.0-rc.0
+VERSION_FILE="DEV-VERSION"
+
+RAW_BASE="https://raw.githubusercontent.com/${BACKEND_REPO}/main"
+RELEASE_BASE="https://github.com/${BACKEND_REPO}/releases/download"
+# 前端整包（主题目录 + assets + err 模板）：前端只有 main 分支，没有 dev 版
+FRONTEND_ARCHIVE="https://github.com/${FRONTEND_REPO}/archive/refs/heads/main.tar.gz"
+
 ghproxy_dir="/usr/local/ghproxy"
 
 # install packages
@@ -80,17 +91,20 @@ mkdir -p ${ghproxy_dir}/log
 mkdir -p ${ghproxy_dir}/pages
 
 # 获取最新版本号
-VERSION=$(curl -s https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/DEV-VERSION)
-wget -q -O ${ghproxy_dir}/VERSION https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/DEV-VERSION
+VERSION=$(curl -fsSL "${RAW_BASE}/${VERSION_FILE}") || {
+    echo "获取版本号失败: ${RAW_BASE}/${VERSION_FILE}"
+    exit 1
+}
+wget -q -O ${ghproxy_dir}/VERSION "${RAW_BASE}/${VERSION_FILE}"
 
 # 下载ghproxy
-wget -q -O ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz https://github.com/upbeat-backbone-bose/ghproxy/releases/download/$VERSION/ghproxy-linux-$ARCH.tar.gz
+wget -q -O ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz "${RELEASE_BASE}/${VERSION}/ghproxy-linux-${ARCH}.tar.gz"
 install tar
 tar -zxvf ${ghproxy_dir}/ghproxy-linux-$ARCH.tar.gz -C ${ghproxy_dir}
 chmod +x ${ghproxy_dir}/ghproxy
 
 # 下载pages（完整前端：主题目录 + assets + err 模板，前端无 dev 分支，统一用 main）
-wget -q -O ${ghproxy_dir}/pages.tar.gz https://github.com/upbeat-backbone-bose/GHProxy-Frontend/archive/refs/heads/main.tar.gz
+wget -q -O ${ghproxy_dir}/pages.tar.gz "${FRONTEND_ARCHIVE}"
 tar -xzf ${ghproxy_dir}/pages.tar.gz --strip-components=1 -C ${ghproxy_dir}/pages
 rm -f ${ghproxy_dir}/pages.tar.gz
 
@@ -101,7 +115,7 @@ if [ -f ${ghproxy_dir}/config/config.toml ]; then
     echo "[WARNING] 请检查配置文件是否正确，DEV版本升级时请注意配置文件兼容性"
     sleep 2
 else
-    wget -q -O ${ghproxy_dir}/config/config.toml https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/config.toml
+    wget -q -O ${ghproxy_dir}/config/config.toml "${RAW_BASE}/deploy/config.toml"
 fi
 
 # 替换 port = 8080 
@@ -120,7 +134,7 @@ cp -a ${ghproxy_dir}/pages/assets/. ${ghproxy_dir}/pages/
 
 # 下载systemd服务文件
 if [ "$ghproxy_dir" = "/usr/local/ghproxy" ]; then
-    wget -q -O /etc/systemd/system/ghproxy.service https://raw.githubusercontent.com/upbeat-backbone-bose/ghproxy/main/deploy/ghproxy.service
+    wget -q -O /etc/systemd/system/ghproxy.service "${RAW_BASE}/deploy/ghproxy.service"
 else
 
     cat <<EOF > /etc/systemd/system/ghproxy.service
