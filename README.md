@@ -89,6 +89,15 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 
 两个脚本里的仓库地址都收敛在脚本顶部的变量区（`BACKEND_REPO` / `FRONTEND_REPO`），换源时只需改这两行。
 
+### 0.0.7 变更说明
+
+- 部署脚本获取版本号改用 `curl -fsSL`，失败时打印地址并立即退出。此前用 `curl -s` 时，网络失败会取到**空版本号**并继续下载，最终报一个与根因无关的 404。
+- 仓库地址收敛到脚本顶部变量区，换源只需改两行；`install.sh` 与 `install-dev.sh` 的唯一差异是版本文件（稳定版读 `VERSION`，dev 版读 dev 版本文件）。
+- 前端仓地址收敛到 workflow 级 `env.FRONTEND_REPO`。
+- 全部 `*.sh` 在仓库中固定为 LF 行尾（`deploy/` 下的脚本此前在 Windows 检出为 CRLF，无法直接执行；仓库与 `raw.githubusercontent` 下发的始终是 LF）。
+
+**升级注意**：无新增配置项，配置文件无需改动。
+
 ## 配置说明
 
 参看[项目文档](https://github.com/WJQSERVER-STUDIO/ghproxy/blob/main/docs/config.md)

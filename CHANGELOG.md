@@ -1,5 +1,13 @@
 # 更新日志
 
+0.0.7 - 2026-12-30
+---
+- FIX: 一键部署脚本获取版本号改用 `curl -fsSL`，失败时打印地址并立即退出；此前用 `curl -s` 时网络失败会取到空版本号并继续下载，最终报一个与根因无关的 404
+- CHANGE: 仓库地址收敛到脚本顶部变量区（`BACKEND_REPO` / `FRONTEND_REPO`，并派生出 `RAW_BASE` / `RELEASE_BASE` / `FRONTEND_ARCHIVE`），换源只需改这两行；`install.sh` 与 `install-dev.sh` 仅版本文件不同（`VERSION` / dev 版本文件）
+- CHANGE: 前端仓地址收敛到 workflow 级 `env.FRONTEND_REPO`，三份 workflow 各只保留一处地址
+- CHANGE: `.gitattributes` 的 LF 规则从 `scripts/*.sh` 扩展到全部 `*.sh`；此前 `deploy/` 下的安装脚本在本机检出为 CRLF、无法直接执行（仓库与 `raw.githubusercontent` 下发的均为 LF，用户不受影响）
+- DOCS: README 说明两个部署脚本的变量区
+
 0.0.6 - 2026-12-30
 ---
 - FIX: 带宽限速配置改为启动期校验并带字段名：`-1` 表示不限速、`0` 非法；`*Burst` 必须是具体字节数，对应 `*Limit` 非 `-1` 时必须 >= 32KB（限速读取按 32KB 缓冲申请令牌，burst 更小会导致响应体完全无法传输）；删除永不生效的 `UnDefiendRateStringErrHandle`；`Enabled=false` 时复位包级限速变量
