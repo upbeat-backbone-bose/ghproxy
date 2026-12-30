@@ -8,6 +8,11 @@ on:
     paths:
       - 'DEV-VERSION'
 
+env:
+  # 前端仓地址：后端 //go:embed pages/* 需要前端仓根内容（唯一耦合点）。
+  # 换前端仓只改这一处。
+  FRONTEND_REPO: https://github.com/upbeat-backbone-bose/GHProxy-Frontend.git
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -23,7 +28,7 @@ jobs:
           ref: main
       - name: 拉取前端
         run: |
-          git clone --depth 1 https://github.com/upbeat-backbone-bose/GHProxy-Frontend.git pages
+          git clone --depth 1 "$FRONTEND_REPO" pages
           rm -rf pages/.git
       - name: 安装 Go
         uses: actions/setup-go@v6
@@ -113,7 +118,7 @@ jobs:
           fi
       - name: 拉取前端
         run: |
-          sudo git clone https://github.com/upbeat-backbone-bose/GHProxy-Frontend.git pages
+          sudo git clone "$FRONTEND_REPO" pages
           sudo rm -rf pages/.git/
 
       - name: 安装 Go
