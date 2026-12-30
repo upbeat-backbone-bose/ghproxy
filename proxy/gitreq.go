@@ -139,5 +139,12 @@ func GitReq(ctx context.Context, c *touka.Context, u string, cfg *config.Config,
 		bodyReader = limitreader.NewRateLimitedReader(bodyReader, bandwidthLimit, int(bandwidthBurst), ctx)
 	}
 
-	c.SetBodyStream(bodyReader, -1)
+	// 响应体长度按未知处理，用 chunked 传输：
+	// 与原先 SetBodyStream(bodyReader, -1) 删除 Content-Length 的语义保持一致。
+	c.DelHeader("Content-Length")
+
+	// 复制失败必须记日志：WriteStream 的错误只进 Context.Errors，
+	// 而引擎只在错误页路径才输出它，正常转发里等于静默丢失。
+	written, werr := c.WriteStream(bodyReader)
+	logStreamError(c, streamLogPrefix(c, u), written, werr)
 }

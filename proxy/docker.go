@@ -617,20 +617,36 @@ func GhcrRequest(ctx context.Context, c *touka.Context, u string, image *imageIn
 	c.SetHeaders(resp.Header)
 	// 设置客户端响应状态码
 	c.Status(resp.StatusCode)
-	// bodyReader 的所有权将转移给 SetBodyStream, 不再由此函数管理关闭
+
 	bodyReader := resp.Body
 
 	// 如果启用了带宽限制, 则使用限速读取器
 	if cfg.RateLimit.BandwidthLimit.Enabled {
 		bodyReader = limitreader.NewRateLimitedReader(bodyReader, bandwidthLimit, int(bandwidthBurst), ctx)
 	}
+	// 复制是同步的（WriteStream 内部即 iox.Copy），复制结束后关闭上游响应体，
+	// 否则连接不会被回收到连接池。
+	defer bodyReader.Close()
 
-	// 根据 Content-Length 设置响应体流
+	// 复制失败必须记日志：WriteStream 的错误只进 Context.Errors，
+	// 而引擎只在错误页路径才输出它，正常转发里等于静默丢失。
+	prefix := streamLogPrefix(c, u)
+
+	// 根据 Content-Length 设置响应体流（与 SetBodyStream 的语义保持一致：
+	// 长度已知则显式写出，非法或未知则删除该头改用 chunked）。
 	if contentLength != "" {
-		c.SetBodyStream(bodyReader, bodySize)
+		if bodySize >= 0 {
+			c.SetHeader("Content-Length", strconv.Itoa(bodySize))
+		} else {
+			c.DelHeader("Content-Length")
+		}
+		written, err := c.WriteStream(bodyReader)
+		logStreamError(c, prefix, written, err)
 		return
 	}
-	c.SetBodyStream(bodyReader, -1)
+	c.DelHeader("Content-Length")
+	written, err := c.WriteStream(bodyReader)
+	logStreamError(c, prefix, written, err)
 }
 
 // AuthToken 用于解析认证响应中的令牌

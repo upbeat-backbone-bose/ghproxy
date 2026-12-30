@@ -156,23 +156,31 @@ func chunkedProxyRequest(ctx context.Context, c *touka.Context, u string, cfg *c
 
 		var reader io.Reader
 
+		// processLinks 目前总是返回 nil 错误: 上游读取失败是通过
+		// pipeWriter.CloseWithError 传递给读取端的, 会体现在下面的复制错误里。
 		reader, _, err = processLinks(bodyReader, c.Request.Host, cfg, c)
 		if closer, ok := reader.(io.Closer); ok {
 			defer closer.Close()
 		}
-		c.WriteStream(reader)
 		if err != nil {
-			c.Errorf("%s %s %s %s %s Failed to copy response body: %v", c.ClientIP(), c.Request.Method, u, c.UserAgent(), c.Request.Proto, err)
-			ErrorPage(c, NewErrorWithStatusLookup(500, fmt.Sprintf("Failed to copy response body: %v", err)))
+			c.Errorf("%s %s %s %s %s Failed to prepare shell editor stream: %v", c.ClientIP(), c.Request.Method, u, c.UserAgent(), c.Request.Proto, err)
 			return
 		}
+		// 状态码此时已经写出, 复制失败只能记日志, 不能再改状态码或追加错误页。
+		written, werr := c.WriteStream(reader)
+		logStreamError(c, streamLogPrefix(c, u), written, werr)
 	} else {
+		// 复制失败必须记日志：状态码此时已经写出，无法再改成错误状态码，
+		// 但静默丢失会让客户端只收到 200 + 截断的响应体，排查不到原因。
+		prefix := streamLogPrefix(c, u)
 		if contentLength != "" {
 			c.SetHeader("Content-Length", contentLength)
-			c.WriteStream(bodyReader)
+			written, err := c.WriteStream(bodyReader)
+			logStreamError(c, prefix, written, err)
 			return
 		}
-		c.WriteStream(bodyReader)
+		written, err := c.WriteStream(bodyReader)
+		logStreamError(c, prefix, written, err)
 	}
 
 }
