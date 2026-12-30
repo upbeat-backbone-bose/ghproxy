@@ -63,6 +63,14 @@ ratePerMinute = 180
 burst = 5
 
 [rateLimit.bandwidthLimit]
+	# 带宽限速：total* 是全局总量，single* 是单连接上限。
+	# 仅在 enabled = true 时校验；非法字段会让进程拒绝启动并打印字段名。
+	# 速率写法："100mbps" / "1.5MB/s" / "5000"（无单位按字节/秒）。
+	#   "-1" = 不限速（只对 totalLimit / singleLimit 有意义）；
+	#   "0" 非法。
+	# burst 是令牌桶容量（字节）：必须是具体字节数，不能写 "-1"；
+	#   对应 limit 非 "-1" 时必须 >= 32KB（32768）——限速读取按 32KB 缓冲申请令牌，
+	#   burst 更小会导致响应体完全无法传输。limit 为 "-1" 时 burst 不生效，不做下限校验。
 	enabled = false
 	totalLimit = "100mbps"
 	totalBurst = "100mbps"

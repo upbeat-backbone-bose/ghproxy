@@ -161,11 +161,11 @@ ratePerMinute = 100
 burst = 10
 
 	[rateLimit.bandwidthLimit]
-	enabled = false
-	totalLimit = "100mbps"
-	totalBurst = "100mbps"
-	singleLimit = "10mbps"
-	singleBurst = "10mbps"
+	enabled = false          # 仅在 enabled = true 时校验下列字段
+	totalLimit = "100mbps"   # "-1" = 不限速；"0" 非法（进程拒绝启动）
+	totalBurst = "100mbps"   # 令牌桶容量（字节），不能写 "-1"；limit 非 "-1" 时须 >= 32KB
+	singleLimit = "10mbps"   # "-1" = 不限速；"0" 非法（进程拒绝启动）
+	singleBurst = "10mbps"   # 令牌桶容量（字节），不能写 "-1"；limit 非 "-1" 时须 >= 32KB
 */
 
 // RateLimitConfig 定义限速相关的配置

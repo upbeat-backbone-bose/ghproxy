@@ -1,5 +1,11 @@
 # 更新日志
 
+未发布
+---
+- FIX: 带宽限速配置改为启动期校验并带字段名：`-1` 表示不限速、`0` 非法；`*Burst` 必须是具体字节数，对应 `*Limit` 非 `-1` 时必须 >= 32KB（限速读取按 32KB 缓冲申请令牌，burst 更小会导致响应体完全无法传输）；删除永不生效的 `UnDefiendRateStringErrHandle`；`Enabled=false` 时复位包级限速变量
+- FIX: 响应体复制失败现在会记日志（客户端断开记 Warn、其余记 Error）；`chunkreq` 的 shell 编辑器分支与非 shell 分支、`docker`/`gitreq` 路径统一改走 `WriteStream` 以拿到复制错误，不再被 `SetBodyStream` 吞掉；`docker` 流式路径补关闭上游响应体
+- DOCS: README 增加「带宽限制」与「响应体复制失败的日志」两节
+
 0.0.5 - 2026-12-29
 ---
 - FIX: shell 编辑器路径删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前，此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写的响应体
