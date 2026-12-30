@@ -12,6 +12,6 @@ ghproxy/api 100.0
 ghproxy/auth 94.4
 ghproxy/config 86.4
 ghproxy/middleware/nocache 100.0
-ghproxy/proxy 82.6
+ghproxy/proxy 83.4
 ghproxy/weakcache 96.2
-total 79.0
+total 79.7
