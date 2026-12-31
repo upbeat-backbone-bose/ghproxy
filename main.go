@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"runtime/debug"
-	"strings"
 	"time"
 
 	"ghproxy/api"
@@ -17,7 +16,6 @@ import (
 	"ghproxy/proxy"
 
 	"github.com/WJQSERVER-STUDIO/httpc"
-	"github.com/fenthope/bauth"
 
 	"ghproxy/weakcache"
 
@@ -278,12 +276,12 @@ func setInternalRoute(cfg *config.Config, r *touka.Engine) error {
 		return err
 	}
 
-	r.HandleFunc([]string{"GET"}, "/favicon.ico", pageCacheHeader(), touka.FileServer(http.FS(assets)))
-	r.HandleFunc([]string{"GET"}, "/", pageCacheHeader(), touka.FileServer(http.FS(pages)))
-	r.HandleFunc([]string{"GET"}, "/script.js", pageCacheHeader(), touka.FileServer(http.FS(pages)))
-	r.HandleFunc([]string{"GET"}, "/style.css", pageCacheHeader(), touka.FileServer(http.FS(pages)))
-	r.HandleFunc([]string{"GET"}, "/bootstrap.min.css", pageCacheHeader(), touka.FileServer(http.FS(assets)))
-	r.HandleFunc([]string{"GET"}, "/bootstrap.bundle.min.js", pageCacheHeader(), touka.FileServer(http.FS(assets)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/favicon.ico", pageCacheHeader(), touka.FileServer(http.FS(assets)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/", pageCacheHeader(), touka.FileServer(http.FS(pages)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/script.js", pageCacheHeader(), touka.FileServer(http.FS(pages)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/style.css", pageCacheHeader(), touka.FileServer(http.FS(pages)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/bootstrap.min.css", pageCacheHeader(), touka.FileServer(http.FS(assets)))
+	r.HandleFunc([]string{"GET", "HEAD"}, "/bootstrap.bundle.min.js", pageCacheHeader(), touka.FileServer(http.FS(assets)))
 
 	return nil
 }
@@ -416,100 +414,7 @@ func main() {
 	setupPages(cfg, r)
 	r.SetRedirectTrailingSlash(false)
 
-	r.GET("/github.com/:user/:repo/releases/*filepath", func(c *touka.Context) {
-		// 规范化路径: 移除前导斜杠, 简化后续处理
-		filepath := c.Param("filepath")
-		if len(filepath) > 0 && filepath[0] == '/' {
-			filepath = filepath[1:]
-		}
-
-		isValidDownload := false
-
-		// 检查两种合法的下载链接格式
-		// 情况 A: "download/..."
-		if strings.HasPrefix(filepath, "download/") {
-			isValidDownload = true
-		} else {
-			// 情况 B: ":tag/download/..."
-			slashIndex := strings.IndexByte(filepath, '/')
-			// 确保 tag 部分存在 (slashIndex > 0)
-			if slashIndex > 0 {
-				pathAfterTag := filepath[slashIndex+1:]
-				if strings.HasPrefix(pathAfterTag, "download/") {
-					isValidDownload = true
-				}
-			}
-		}
-
-		// 根据匹配结果执行最终操作
-		if isValidDownload {
-			c.Set("matcher", "releases")
-			proxy.RoutingHandler(cfg)(c)
-		} else {
-			// 任何不符合下载链接格式的 'releases' 路径都被视为浏览页面并拒绝
-			proxy.ErrorPage(c, proxy.NewErrorWithStatusLookup(400, "unsupported releases page, only download links are allowed"))
-			return
-		}
-	})
-
-	r.GET("/github.com/:user/:repo/archive/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "releases")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.GET("/github.com/:user/:repo/blob/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "blob")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.GET("/github.com/:user/:repo/raw/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "raw")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.GET("/github.com/:user/:repo/info/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "clone")
-		proxy.RoutingHandler(cfg)(c)
-	})
-	r.GET("/github.com/:user/:repo/git-upload-pack", func(c *touka.Context) {
-		c.Set("matcher", "clone")
-		proxy.RoutingHandler(cfg)(c)
-	})
-	r.POST("/github.com/:user/:repo/git-upload-pack", func(c *touka.Context) {
-		c.Set("matcher", "clone")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.GET("/raw.githubusercontent.com/:user/:repo/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "raw")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.GET("/gist.githubusercontent.com/:user/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "gist")
-		proxy.NoRouteHandler(cfg)(c)
-	})
-
-	r.ANY("/api.github.com/repos/:user/:repo/*filepath", func(c *touka.Context) {
-		c.Set("matcher", "api")
-		proxy.RoutingHandler(cfg)(c)
-	})
-
-	r.ANY("/v2/*path",
-		r.UseIf(cfg.Docker.Auth, func() touka.HandlerFunc {
-			return bauth.BasicAuthForStatic(cfg.Docker.Credentials, "GHProxy Docker Proxy")
-		}),
-		proxy.OciWithImageRouting(cfg),
-	)
-
-	r.GET("/v2", func(c *touka.Context) {
-		// 重定向到 /v2/
-		c.Redirect(http.StatusMovedPermanently, "/v2/")
-	})
-
-	r.NoRoute(func(c *touka.Context) {
-		proxy.NoRouteHandler(cfg)(c)
-	})
+	registerProxyRoutes(cfg, r)
 
 	fmt.Printf("GHProxy Version: %s\n", version)
 	fmt.Printf("A Go Based High-Performance Github Proxy \n")

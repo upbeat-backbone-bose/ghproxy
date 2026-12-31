@@ -10,6 +10,8 @@ import (
 	"fmt"
 	"html/template"
 	"io/fs"
+	"net/http"
+	"strconv"
 
 	lru "github.com/hashicorp/golang-lru/v2"
 	"github.com/infinite-iroha/touka"
@@ -25,6 +27,23 @@ func UnifiedToukaErrorHandler(c *touka.Context, code int, err error) {
 	if err != nil {
 		errMsg = err.Error()
 	}
+
+	// 405 说明客户端用错了方法，属于请求方的问题：降为 WARN，
+	// 不再占用 ERROR 通道（真实的服务端故障才是 ERROR）。
+	//
+	// 同时按 RFC 9110 §15.5.6 补上 Allow 头（touka 只在 OPTIONS 分支写 Allow），
+	// 并中止处理链：touka 的 405 中间件只是 return，不中止会让后面的 NoRoute
+	// 再跑一遍，多记一条与真实原因无关的 "Invalid URL" 警告。
+	if code == http.StatusMethodNotAllowed {
+		if allow := AllowedMethodsForPath(c.Request.URL.Path); allow != "" {
+			c.Writer.Header().Set("Allow", allow)
+		}
+		c.Warnf("%s %s %s %s %s Error: %v", c.ClientIP(), c.Request.Method, c.Request.URL.Path, c.UserAgent(), c.Request.Proto, errMsg)
+		ErrorPage(c, NewErrorWithStatusLookup(code, errMsg))
+		c.Abort()
+		return
+	}
+
 	c.Errorf("%s %s %s %s %s Error: %v", c.ClientIP(), c.Request.Method, c.Request.URL.Path, c.UserAgent(), c.Request.Proto, errMsg)
 
 	constructedGHErr := NewErrorWithStatusLookup(code, errMsg)
@@ -368,6 +387,16 @@ func ErrorPage(c *touka.Context, errInfo *GHProxyErrors) {
 		// 将渲染结果存入缓存
 		errorPageCache.Add(cacheKey, pageData)
 		c.Debugf("Cached error page (Key: %s, Size: %d bytes)", cacheKey, len(pageData))
+	}
+
+	// HEAD 只写头、不写正文（RFC 9110 §9.3.2：HEAD 的响应头与 GET 相同）。
+	// 直接写正文会被 net/http 拒绝（HEAD 响应不允许有正文），
+	// 那样既拿不到长度，还会把这次写失败记成 ERROR 日志。
+	if c.Request.Method == http.MethodHead {
+		c.Writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+		c.Writer.Header().Set("Content-Length", strconv.Itoa(len(pageData)))
+		c.Writer.WriteHeader(errInfo.StatusCode)
+		return
 	}
 
 	c.Raw(errInfo.StatusCode, "text/html; charset=utf-8", pageData)

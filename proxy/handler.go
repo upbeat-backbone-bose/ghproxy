@@ -27,6 +27,12 @@ func NoRouteHandler(cfg *config.Config) touka.HandlerFunc {
 	return func(c *touka.Context) {
 		var ctx = c.Request.Context()
 
+		// 响应已经开始（405 / OPTIONS 等由前面的处理器写过）时不再处理：
+		// 否则会记出一条与真实原因无关的 "Invalid URL" 警告。
+		if c.Writer.Written() {
+			return
+		}
+
 		requestPath := c.Request.URL.Path
 		p := normalizeNoRoutePath(requestPath)
 		if p == "" {
