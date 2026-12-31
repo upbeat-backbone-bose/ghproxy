@@ -1,12 +1,12 @@
 name: Build
 
 on:
+  # 发布通道：发布新的 release（版本号即 tag）时触发
+  release:
+    types: [published]
+  # 手工调试通道：gh workflow run build.yml --ref <branch>
+  # 只跑门禁 + 编译 + 产出 artifact，不写 release、不推镜像
   workflow_dispatch:
-  push:
-    branches:
-      - 'main'
-    paths:
-      - 'VERSION'
 
 env:
   # 前端仓地址：后端 //go:embed pages/* 需要前端仓根内容（唯一耦合点）。
@@ -16,16 +16,15 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # pre-release 事件整条流水线都不做（dev 流水线用 GITHUB_TOKEN 建 pre-release，
+    # 不会触发本 workflow；这里防的是人工发的 pre-release）
+    if: github.event_name != 'release' || !github.event.release.prerelease
     # 发布前先过测试与覆盖率门禁
     permissions:
       contents: read
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
-        with:
-          # 与 prepare/build/docker 保持同一个 ref,
-          # 否则 workflow_dispatch --ref <分支> 会用别的分支跑门禁却发布 main 的产物。
-          ref: main
       - name: 拉取前端
         run: |
           git clone --depth 1 "$FRONTEND_REPO" pages
@@ -54,41 +53,49 @@ jobs:
     # 这里显式声明需要的最小权限，不依赖仓库级设置。
     permissions:
       contents: write
+    outputs:
+      publish: ${{ steps.decide.outputs.publish }}
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: main
-      - name: 加载版本号
-        run: |
-          if [ -f VERSION ]; then
-            VERSION_VALUE="$(tr -d '\r\n' < VERSION)"
-            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
-              echo "Invalid version content in VERSION" >&2
-              exit 1
-            fi
-            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
-          else
-            echo "VERSION file not found!" && exit 1
-          fi
-      - name: 输出版本号
-        run: |
-          echo "Version: ${{ env.VERSION }}"
-      - name: 预先创建release
-        id: create_release
-        uses: ncipollo/release-action@v1
-        with:
-          name: ${{ env.VERSION }}
-          artifacts: ./VERSION
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ env.VERSION }}
-          allowUpdates: true
-          body: ${{ env.VERSION }}
+      - name: 判定发布模式
+        id: decide
         env:
-          export PATH: $PATH:/usr/local/go/bin
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          IS_PRERELEASE: ${{ github.event.release.prerelease }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "release" ]; then
+            echo "手工调试构建：不上传 release 资产、不推送镜像"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$IS_PRERELEASE" = "true" ]; then
+            echo "pre-release 不由本 workflow 发布；dev 流水线见 build-dev.yml"
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ ! -f VERSION ]; then
+            echo "VERSION 文件不存在" >&2
+            exit 1
+          fi
+          file_version="$(tr -d '\r\n' < VERSION)"
+          if [ "$file_version" != "$RELEASE_TAG" ]; then
+            echo "VERSION 文件内容($file_version) 与 release tag($RELEASE_TAG) 不一致：请先更新 VERSION 文件再创建 release" >&2
+            exit 1
+          fi
+          echo "publish=true" >> "$GITHUB_OUTPUT"
+      - name: 上传 VERSION 资产
+        if: steps.decide.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release upload "$RELEASE_TAG" ./VERSION --clobber --repo "${{ github.repository }}"
 
   build:
     runs-on: ubuntu-latest
-    needs: prepare
+    needs: [test, prepare]
     # 向 release 上传构建产物需要写权限
     permissions:
       contents: write
@@ -101,20 +108,19 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
-        with:
-          ref: main
       - name: 加载版本号
         run: |
-          if [ -f VERSION ]; then
-            VERSION_VALUE="$(tr -d '\r\n' < VERSION)"
-            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
-              echo "Invalid version content in VERSION" >&2
-              exit 1
-            fi
-            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
-          else
-            echo "VERSION file not found!" && exit 1
+          set -euo pipefail
+          if [ ! -f VERSION ]; then
+            echo "VERSION 文件不存在" >&2
+            exit 1
           fi
+          VERSION_VALUE="$(tr -d '\r\n' < VERSION)"
+          if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+            echo "Invalid version content in VERSION" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION_VALUE" >> "$GITHUB_ENV"
       - name: 拉取前端
         run: |
           sudo git clone "$FRONTEND_REPO" pages
@@ -143,22 +149,19 @@ jobs:
           name: ${{ env.OUTPUT_BINARY }}-${{matrix.goos}}-${{matrix.goarch}}
           path: |
             ./${{ env.OUTPUT_BINARY }}*
-      - name: 上传至Release
-        id: create_release
-        uses: ncipollo/release-action@v1
-        with:
-          name: ${{ env.VERSION }}
-          artifacts: ./${{ env.OUTPUT_BINARY }}-${{matrix.goos}}-${{matrix.goarch}}.tar.gz
-          token: ${{ secrets.GITHUB_TOKEN }}
-          tag: ${{ env.VERSION }}
-          allowUpdates: true
-          body: ${{ env.VERSION }}
+      - name: 上传至 Release
+        if: needs.prepare.outputs.publish == 'true'
         env:
-          export PATH: $PATH:/usr/local/go/bin
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ env.VERSION }}
+        run: |
+          gh release upload "$VERSION" "./${{ env.OUTPUT_BINARY }}-${{ matrix.goos }}-${{ matrix.goarch }}.tar.gz" --clobber --repo "${{ github.repository }}"
 
   docker:
     runs-on: ubuntu-latest
-    needs: build
+    needs: [prepare, build]
+    # 调试通道下不推镜像（prepare 判定 publish=false 时整个 job 跳过）
+    if: needs.prepare.outputs.publish == 'true'
     # 只需读取源码；推镜像走 Docker Hub secret，不涉及 GITHUB_TOKEN
     permissions:
       contents: read
@@ -169,20 +172,19 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
-        with:
-          ref: main
-      - name: Load VERSION
+      - name: 加载版本号
         run: |
-          if [ -f VERSION ]; then
-            VERSION_VALUE="$(tr -d '\r\n' < VERSION)"
-            if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
-              echo "Invalid version content in VERSION" >&2
-              exit 1
-            fi
-            printf 'VERSION=%s\n' "$VERSION_VALUE" >> "$GITHUB_ENV"
-          else
-            echo "VERSION file not found!" && exit 1
+          set -euo pipefail
+          if [ ! -f VERSION ]; then
+            echo "VERSION 文件不存在" >&2
+            exit 1
           fi
+          VERSION_VALUE="$(tr -d '\r\n' < VERSION)"
+          if ! printf '%s' "$VERSION_VALUE" | grep -Eq '^[0-9A-Za-z._-]+$'; then
+            echo "Invalid version content in VERSION" >&2
+            exit 1
+          fi
+          echo "VERSION=$VERSION_VALUE" >> "$GITHUB_ENV"
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v4
@@ -200,6 +202,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           file: ./${{ env.DOCKERFILE }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
