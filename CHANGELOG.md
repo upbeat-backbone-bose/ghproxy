@@ -1,5 +1,14 @@
 # 更新日志
 
+0.0.9 - 2026-12-31
+---
+- ADD: 静态页、`/api/*` 与资源路径（blob / raw / raw.githubusercontent.com / gist）支持 HEAD 方法，响应头与 GET 一致且不返回正文（RFC 9110 §9.1、§9.3.2）
+- FIX: 405 响应补上 `Allow` 头，列出该路径实际支持的方法（RFC 9110 §15.5.6）
+- FIX: 405 属于客户端用错方法，不再记 ERROR 通道，改为 WARN
+- FIX: 405 与 OPTIONS 请求响应已开始后不再走 NoRoute 处理，消除与真实原因无关的 `Invalid URL` 警告
+- FIX: HEAD 请求的错误页只返回响应头，不再尝试写正文（写正文会被 net/http 拒绝并记成 ERROR）
+- TEST: 新增 HEAD 与 GET 的头一致性、405 的 `Allow` 头与日志等级、`Allow` 方法表与真实路由表的交叉校验测试
+
 0.0.8 - 2026-12-31
 ---
 - CI: 发布工作流改由 `release` 事件触发（发布新的 release 版本号时触发），不再由推送 `VERSION` 文件触发
