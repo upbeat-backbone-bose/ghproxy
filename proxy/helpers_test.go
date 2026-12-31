@@ -141,11 +141,11 @@ func newProxyTestEngine(t *testing.T, cfg *config.Config, c *httpc.Client) *touk
 		c.Set("matcher", "releases")
 		RoutingHandler(cfg)(c)
 	})
-	r.GET("/github.com/:user/:repo/blob/*filepath", func(c *touka.Context) {
+	r.HandleFunc([]string{"GET", "HEAD"}, "/github.com/:user/:repo/blob/*filepath", func(c *touka.Context) {
 		c.Set("matcher", "blob")
 		RoutingHandler(cfg)(c)
 	})
-	r.GET("/github.com/:user/:repo/raw/*filepath", func(c *touka.Context) {
+	r.HandleFunc([]string{"GET", "HEAD"}, "/github.com/:user/:repo/raw/*filepath", func(c *touka.Context) {
 		c.Set("matcher", "raw")
 		RoutingHandler(cfg)(c)
 	})
@@ -161,7 +161,7 @@ func newProxyTestEngine(t *testing.T, cfg *config.Config, c *httpc.Client) *touk
 		c.Set("matcher", "clone")
 		RoutingHandler(cfg)(c)
 	})
-	r.GET("/raw.githubusercontent.com/:user/:repo/*filepath", func(c *touka.Context) {
+	r.HandleFunc([]string{"GET", "HEAD"}, "/raw.githubusercontent.com/:user/:repo/*filepath", func(c *touka.Context) {
 		c.Set("matcher", "raw")
 		RoutingHandler(cfg)(c)
 	})
