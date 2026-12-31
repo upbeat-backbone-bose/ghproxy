@@ -89,15 +89,6 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 
 两个脚本里的仓库地址都收敛在脚本顶部的变量区（`BACKEND_REPO` / `FRONTEND_REPO`），换源时只需改这两行。
 
-### 0.0.7 变更说明
-
-- 部署脚本获取版本号改用 `curl -fsSL`，失败时打印地址并立即退出。此前用 `curl -s` 时，网络失败会取到**空版本号**并继续下载，最终报一个与根因无关的 404。
-- 仓库地址收敛到脚本顶部变量区，换源只需改两行；`install.sh` 与 `install-dev.sh` 的唯一差异是版本文件（稳定版读 `VERSION`，dev 版读 dev 版本文件）。
-- 前端仓地址收敛到 workflow 级 `env.FRONTEND_REPO`。
-- 全部 `*.sh` 在仓库中固定为 LF 行尾（`deploy/` 下的脚本此前在 Windows 检出为 CRLF，无法直接执行；仓库与 `raw.githubusercontent` 下发的始终是 LF）。
-
-**升级注意**：无新增配置项，配置文件无需改动。
-
 ## 配置说明
 
 参看[项目文档](https://github.com/WJQSERVER-STUDIO/ghproxy/blob/main/docs/config.md)
@@ -114,25 +105,6 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 - 代理自身的鉴权 query（默认 `auth_token`，可用 `auth.key` 自定义）与 header（默认 `GH-Auth`）不会转发到上游，日志不记录 query。
 - 上游 301/302 只允许 GitHub 域名白名单、HTTPS、端口空/443：最多跟随 4 次重定向，第 5 次返回 502 `Too many upstream redirects`；目标域名/协议/端口不合法时返回 502 `Upstream redirect not allowed`。
 - `[blacklist]` / `[whitelist]` 初始化失败时程序直接退出（`Failed to initialize lists: ...`），不再带病运行。
-
-### 0.0.5 变更说明
-
-0.0.5 修复了三个响应处理缺陷（详见 [CHANGELOG.md](./CHANGELOG.md) 的 0.0.5 条目）：
-
-- shell 编辑器模式：删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前。此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写后的响应体。
-- smart git（`git-upload-pack`）响应：`Cache-Control` / `Pragma` / `Expires` 禁缓存头提前到写状态码之前，此前同样不生效、从未下发到客户端。
-- shell 链接改写：文件末尾没有换行符的最后一行此前会被直接丢弃，现已保留并同样改写其中的链接。
-
-本版同时补充了单元与集成测试（语句覆盖率 21.7% → 79.1%），并在发布流水线前接入 `gofmt` / `go vet` / `go test -race` / 覆盖率基线门禁：门禁不通过则不构建 release、不出包、不推镜像。升级方式与配置项不变，无新增配置。
-
-### 0.0.6 变更说明
-
-0.0.6 修复了带宽限速的配置与可观测性问题（详见 [CHANGELOG.md](./CHANGELOG.md) 的 0.0.6 条目）：
-
-- 带宽限速字段改为**启动期校验**，报错带具体字段名（详见下一节「带宽限制」）。
-- 响应体复制失败现在会记日志，不再静默丢失（详见下一节「响应体复制失败的日志」）。
-
-**升级注意**：如果此前开启了 `[rateLimit.bandwidthLimit]`（`enabled = true`），请先确认四个字段符合下表的约束——不合法的配置在 0.0.6 会让进程**启动失败**（此前是运行期才出问题，或行为不符合预期）。未启用带宽限制的用户不受影响。**无新增配置项**。
 
 ### 带宽限制（`[rateLimit.bandwidthLimit]`）
 
@@ -151,6 +123,8 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 - **burst 下限 32KB 的原因**：响应体复制走 32KB 缓冲，限速读取每次按 32768 字节向令牌桶申请令牌，而令牌桶的单次取用上限就是 burst。burst 小于 32KB 时请求会直接失败、响应体一个字节也传不出去（客户端表现为 200 + 空/截断的响应体：上游声明了 `Content-Length` 时连接会提前结束，而不是干净的空响应）。因此把这条约束放在启动期校验，而不是等运行期每个请求都失败。
 - 对应 `*Limit` 为 `"-1"`（不限速）时 burst 不生效，不做下限校验。
 
+**升级注意**：如果此前开启了 `[rateLimit.bandwidthLimit]`（`enabled = true`），请先确认四个字段符合上表约束——不合法的配置在 0.0.6 会让进程**启动失败**（此前是运行期才出问题，或行为不符合预期）。未启用带宽限制的用户不受影响。**无新增配置项**。
+
 ### 前端页面
 
 参看[GHProxy-Frontend](https://github.com/upbeat-backbone-bose/GHProxy-Frontend)
@@ -158,6 +132,10 @@ wget -O install-dev.sh https://raw.githubusercontent.com/upbeat-backbone-bose/gh
 ### 响应体复制失败的日志
 
 流式转发（`chunkreq` / `docker` / `gitreq`）在响应体复制失败时会记日志：客户端断开连接（EPIPE / ECONNRESET / 连接关闭）记 **Warn**，其余（上游中断、限速配置错误等）记 **Error**。状态码在复制前已写出，因此不会再改成错误状态码，也不会向已开始的响应体追加错误页。
+
+## 变更记录
+
+逐版本、逐条改动的完整记录见 [CHANGELOG.md](./CHANGELOG.md)。
 
 ## 文档
 

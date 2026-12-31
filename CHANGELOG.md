@@ -1,44 +1,82 @@
 # 更新日志
 
+0.0.8 - 2026-12-31
+---
+- CI: 发布工作流改由 `release` 事件触发（发布新的 release 版本号时触发），不再由推送 `VERSION` 文件触发
+- CI: 发布产物改用 `gh release upload --clobber` 挂到已存在的 release，不再改写 release 的标题与正文
+- CI: 手工 `workflow_dispatch` 改为按所选分支构建的调试通道：只跑门禁与编译、产出 workflow artifact，不写 release、不推镜像
+- CI: 发布流水线校验 `VERSION` 文件内容与 release tag 一致，不一致直接失败
+- CI: 镜像构建显式传入版本号，不再依赖 `main` 分支的 `VERSION` 文件
+- DOCS: `CHANGELOG.md` 的 0.0.5–0.0.7 条目拆分为每条改动独立一行
+- DOCS: `README.md` 与 `AGENTS.md` 的版本改动汇总改为指向 `CHANGELOG.md`
+
 0.0.7 - 2026-12-30
 ---
-- FIX: 一键部署脚本获取版本号改用 `curl -fsSL`，失败时打印地址并立即退出；此前用 `curl -s` 时网络失败会取到空版本号并继续下载，最终报一个与根因无关的 404
-- CHANGE: 仓库地址收敛到脚本顶部变量区（`BACKEND_REPO` / `FRONTEND_REPO`，并派生出 `RAW_BASE` / `RELEASE_BASE` / `FRONTEND_ARCHIVE`），换源只需改这两行；`install.sh` 与 `install-dev.sh` 仅版本文件不同（`VERSION` / dev 版本文件）
+- FIX: 一键部署脚本获取版本号改用 `curl -fsSL`，失败时打印地址并立即退出（此前用 `curl -s` 时网络失败会取到空版本号并继续下载，最终报一个与根因无关的 404）
+- CHANGE: 部署脚本的仓库地址收敛到脚本顶部变量区 `BACKEND_REPO` / `FRONTEND_REPO`（并派生出 `RAW_BASE` / `RELEASE_BASE` / `FRONTEND_ARCHIVE`），换源只需改这两行
+- CHANGE: `install.sh` 与 `install-dev.sh` 仅版本文件不同（`VERSION` / dev 版本文件）
 - CHANGE: 前端仓地址收敛到 workflow 级 `env.FRONTEND_REPO`，三份 workflow 各只保留一处地址
-- CHANGE: `.gitattributes` 的 LF 规则从 `scripts/*.sh` 扩展到全部 `*.sh`；此前 `deploy/` 下的安装脚本在本机检出为 CRLF、无法直接执行（仓库与 `raw.githubusercontent` 下发的均为 LF，用户不受影响）
+- CHANGE: `.gitattributes` 的 LF 规则从 `scripts/*.sh` 扩展到全部 `*.sh`（此前 `deploy/` 下的安装脚本在本机检出为 CRLF、无法直接执行；仓库与 `raw.githubusercontent` 下发的均为 LF，用户不受影响）
 - DOCS: README 说明两个部署脚本的变量区
 
 0.0.6 - 2026-12-30
 ---
-- FIX: 带宽限速配置改为启动期校验并带字段名：`-1` 表示不限速、`0` 非法；`*Burst` 必须是具体字节数，对应 `*Limit` 非 `-1` 时必须 >= 32KB（限速读取按 32KB 缓冲申请令牌，burst 更小会导致响应体完全无法传输）；删除永不生效的 `UnDefiendRateStringErrHandle`；`Enabled=false` 时复位包级限速变量
-- FIX: 响应体复制失败现在会记日志（客户端断开记 Warn、其余记 Error）；`chunkreq` 的 shell 编辑器分支与非 shell 分支、`docker`/`gitreq` 路径统一改走 `WriteStream` 以拿到复制错误，不再被 `SetBodyStream` 吞掉；`docker` 流式路径补关闭上游响应体
+- FIX: 带宽限速配置改为启动期校验，报错带具体字段名
+- FIX: `*Limit` 写 `-1` 表示不限速、写 `0` 非法
+- FIX: `*Burst` 必须是具体字节数
+- FIX: `*Burst` 在对应 `*Limit` 非 `-1` 时必须 >= 32KB（限速读取按 32KB 缓冲申请令牌，burst 更小会导致响应体完全无法传输）
+- FIX: 删除永不生效的 `UnDefiendRateStringErrHandle`
+- FIX: `Enabled=false` 时复位包级限速变量
+- FIX: 响应体复制失败现在会记日志（客户端断开记 Warn、其余记 Error）
+- FIX: `chunkreq` 的 shell 编辑器分支与非 shell 分支、`docker`/`gitreq` 路径统一改走 `WriteStream` 以拿到复制错误，不再被 `SetBodyStream` 吞掉
+- FIX: `docker` 流式路径补关闭上游响应体
 - DOCS: README 增加「带宽限制」与「响应体复制失败的日志」两节
 
 0.0.5 - 2026-12-29
 ---
-- FIX: shell 编辑器路径删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前，此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写的响应体
-- FIX: smart git 响应的 `Cache-Control` / `Pragma` / `Expires` 禁缓存头提前到写状态码之前，此前同样不生效、从未下发到客户端
-- FIX: `processLinks` 在文件末尾没有换行符时补写最后一行，此前该行会被直接丢弃
-- ADD: 补充单元与集成测试（`Test*` 函数 22 → 140），语句覆盖率 21.7% → 79.1%；集成测试统一使用本地 TLS 假上游，不访问真实外网
-- CI: 新增独立 CI workflow（push 主干与 PR 主干），并在发布 workflow 中插入前置 `test` job（`gofmt` / `go vet` / `go test -race` / 覆盖率基线门禁），门禁不通过则不建 release、不出包、不推镜像
+- FIX: shell 编辑器路径删除 `Content-Length` / `Content-Encoding` 的时机提前到写状态码之前（此前删除发生在 `WriteHeader` 之后不会生效，客户端会按上游声明的长度截断被改写的响应体）
+- FIX: smart git 响应的 `Cache-Control` / `Pragma` / `Expires` 禁缓存头提前到写状态码之前（此前同样不生效、从未下发到客户端）
+- FIX: `processLinks` 在文件末尾没有换行符时补写最后一行（此前该行会被直接丢弃）
+- ADD: 补充单元与集成测试（`Test*` 函数 22 → 140），语句覆盖率 21.7% → 79.1%
+- CHANGE: 集成测试统一使用本地 TLS 假上游，不访问真实外网
+- CI: 新增独立 CI workflow（push 主干与 PR 主干）
+- CI: 在发布 workflow 中插入前置 `test` job（`gofmt` / `go vet` / `go test -race` / 覆盖率基线门禁），门禁不通过则不建 release、不出包、不推镜像
 - CHANGE: `main` 包的 `init()` 抽为 `bootstrap()` 并在 `main()` 首行调用，包级初始化不再在测试时触发
 
 0.0.4 - 2026-12-29
 ---
 - SECURITY: 修复错误页 LRU 缓存自死锁（同一缓存键更新或唯一错误页触发逐出会挂死服务）
-- SECURITY: 上游 URL 改由解码路径与 GitHub 域名白名单构造，校验 301/302 重定向（最多跟随 4 次，第 5 次返回 502），修复任意 HTTPS 主机 SSRF 与 `user=="blob"` 时的路径错位
-- SECURITY: Docker/OCI 代理增加 registry / 重定向 / 认证 realm 白名单，除 `/v2/` 发现端点外 `/v2/*` 纳入名单与鉴权检查，token 缓存键加入 registry，响应体读取加限（修复 SSRF、跨 registry token 复用与无界读取）
+- SECURITY: 上游 URL 改由解码后的路径与 GitHub 域名白名单构造，不再从请求串切片取值
+- SECURITY: 校验上游 301/302 重定向：最多跟随 4 次，第 5 次返回 502
+- SECURITY: 修复任意 HTTPS 主机 SSRF
+- SECURITY: 修复 `user == "blob"` 时的上游路径错位
+- SECURITY: Docker/OCI 代理增加 registry 白名单
+- SECURITY: Docker/OCI 代理增加 302/307 重定向白名单
+- SECURITY: Docker/OCI 代理增加认证 realm 白名单
+- SECURITY: 除 `/v2/` 发现端点外，`/v2/*` 纳入名单与鉴权检查
+- SECURITY: Docker token 缓存键加入 registry，修复跨 registry 复用
+- SECURITY: Docker 响应体读取加限，修复无界读取
 - SECURITY: 新增 `server.trustProxyHeaders`（默认 `false`），默认不再信任 `X-Forwarded-For` / `X-Real-IP`，修复 IP 名单与限流绕过
-- SECURITY: 鉴权配置 fail-closed：`auth.enabled=true` 时必须配置合法 `auth.method` 与非空 `auth.token`，否则拒绝启动；修正 `deploy/config.toml` 的 `authMethod` / `authToken` 为 `method` / `token`
-- SECURITY: 黑/白名单匹配规范化大小写与 `.git` 后缀；白名单 repo 级条目不再对空 repo 放行；`ForceAllowApiPassList` 仅对 api matcher 生效
-- SECURITY: 新增 `server.maxRequestBodySize`（默认 32 MB），超限请求体返回 413，限制 `git-upload-pack` 与 Docker 代理的请求体缓冲
-- SECURITY: 外发上游请求剥离代理鉴权 query / header，日志路径不记录 query
+- SECURITY: 鉴权配置 fail-closed：`auth.enabled = true` 时必须配置合法 `auth.method` 与非空 `auth.token`，否则拒绝启动
+- SECURITY: 修正 `deploy/config.toml` 的 `authMethod` / `authToken` 为 `method` / `token`
+- SECURITY: 黑/白名单匹配规范化大小写
+- SECURITY: 黑/白名单匹配规范化 `.git` 后缀
+- SECURITY: 白名单 repo 级条目不再对空 repo 放行
+- SECURITY: `ForceAllowApiPassList` 仅对 api matcher 生效
+- SECURITY: 新增 `server.maxRequestBodySize`（默认 32 MB），超出请求体上限返回 413
+- SECURITY: 限制 `git-upload-pack` 与 Docker 代理的请求体缓冲
+- SECURITY: 外发上游请求剥离代理鉴权 query 与 header
+- SECURITY: 日志路径不记录 query
 - SECURITY: 黑/白名单初始化失败时启动中止并返回非 0（不再静默 fail-open）
-- SECURITY: 修复 `chunkreq` 响应关闭竞态与 shell 编辑器 pipe 泄漏、`processLinks` goroutine 数据竞态、git 响应头删除不生效
+- SECURITY: 修复 `chunkreq` 响应关闭竞态
+- SECURITY: 修复 shell 编辑器 pipe 泄漏
+- SECURITY: 修复 `processLinks` goroutine 数据竞态
+- SECURITY: 修复 git 响应头删除不生效
 - SECURITY: CI 校验版本文件字符集（`[0-9A-Za-z._-]+`），防止 workflow 脚本注入
 - ADD: `docker.allowedRegistries` 配置项，用于允许额外 registry 目标
 - CHANGE: `weakcache.Get` 全程持写锁，消除与 `Put` 的数据竞态
-- CHANGE: 错误页新增 413 状态；`deploy/config.toml` 同步新默认配置项
+- ADD: 错误页新增 413 状态
+- CHANGE: `deploy/config.toml` 同步新默认配置项
 
 4.3.4 - 2025-09-14
 ---
